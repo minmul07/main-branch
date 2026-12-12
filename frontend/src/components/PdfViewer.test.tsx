@@ -2,10 +2,27 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { beforeEach, expect, test, vi } from 'vitest'
 import PdfViewer from './PdfViewer'
 
-const { getDocument, getPage, destroy, cancel, listDocumentNotes } = vi.hoisted(() => ({
-  getDocument: vi.fn(), getPage: vi.fn(), destroy: vi.fn(), cancel: vi.fn(), listDocumentNotes: vi.fn(),
+const { getDocument, getPage, destroy, cancel, listDocumentNotes, cancelText } = vi.hoisted(() => ({
+  getDocument: vi.fn(), getPage: vi.fn(), destroy: vi.fn(), cancel: vi.fn(), cancelText: vi.fn(), listDocumentNotes: vi.fn(),
 }))
-vi.mock('pdfjs-dist', () => ({ getDocument, GlobalWorkerOptions: {} }))
+vi.mock('pdfjs-dist', () => ({
+  getDocument, GlobalWorkerOptions: {},
+  TextLayer: class {
+    textDivs: HTMLElement[] = []
+    cancel = cancelText
+    render: () => Promise<void>
+    constructor({ container, textContentSource }: { container: HTMLElement; textContentSource: string[] }) {
+      this.render = async () => {
+        for (const text of textContentSource) {
+          const span = document.createElement('span')
+          span.textContent = text
+          container.append(span)
+          this.textDivs.push(span)
+        }
+      }
+    }
+  },
+}))
 vi.mock('pdfjs-dist/build/pdf.worker.min.mjs?url', () => ({ default: 'worker' }))
 vi.mock('../notesApi', () => ({ listDocumentNotes }))
 
@@ -18,11 +35,19 @@ function renderViewerWithNotes() {
   return render(<PdfViewer documentId={7} showNotes />)
 }
 
+function mockPage(streamTextContent = (): string[] => []) {
+  return {
+    userUnit: 1, streamTextContent,
+    getViewport: ({ scale }: { scale: number }) => ({ scale, width: 100 * scale, height: 200 * scale }),
+    render: () => ({ promise: Promise.resolve(), cancel }),
+  }
+}
+
 beforeEach(() => {
   vi.clearAllMocks()
   HTMLElement.prototype.scrollTo = vi.fn()
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ drawImage: vi.fn() } as unknown as CanvasRenderingContext2D)
-  getPage.mockResolvedValue({ getViewport: ({ scale }: { scale: number }) => ({ width: 100 * scale, height: 200 * scale }), render: () => ({ promise: Promise.resolve(), cancel }) })
+  getPage.mockResolvedValue(mockPage())
   getDocument.mockReturnValue({ promise: Promise.resolve({ numPages: 2, getPage }), destroy })
   listDocumentNotes.mockResolvedValue([])
 })
@@ -44,6 +69,53 @@ test('loads the selected PDF, navigates pages, and releases it', async () => {
   expect((screen.getByRole('button', { name: '다음' }) as HTMLButtonElement).disabled).toBe(true)
   unmount()
   expect(destroy).toHaveBeenCalled()
+})
+
+test('keeps the original PDF text nodes while zooming and opening notes', async () => {
+  const stream = vi.fn(() => ['원문 PDF 선택'])
+  const page = mockPage(stream)
+  getPage.mockImplementation(async (number) => number === 1 ? page : mockPage())
+  const { unmount } = renderViewerWithNotes()
+  const text = await screen.findByText('원문 PDF 선택')
+  const surface = text.closest<HTMLElement>('.pdf-page-surface')!
+  fireEvent.click(screen.getByRole('button', { name: '확대' }))
+  expect(surface.style.getPropertyValue('--page-scale')).toBe('1.2')
+  fireEvent.click(screen.getByRole('button', { name: '메모' }))
+  expect(screen.getByText('원문 PDF 선택')).toBe(text)
+  expect(stream).toHaveBeenCalledTimes(1)
+  unmount()
+  expect(cancelText).toHaveBeenCalled()
+})
+
+test('ends a drag in the right margin at the last word of the same line', async () => {
+  getPage.mockResolvedValue(mockPage(() => ['첫 단어', '마지막', '다음 줄']))
+  getDocument.mockReturnValueOnce({ promise: Promise.resolve({ numPages: 1, getPage }), destroy })
+  render(<PdfViewer documentId={7} />)
+  const start = await screen.findByText('첫 단어')
+  const layer = start.closest('.pdf-text-layer')!
+  layer.setAttribute('data-main-rotation', '0')
+  const end = screen.getByText('마지막')
+  vi.spyOn(end, 'getBoundingClientRect').mockReturnValue(new DOMRect(60, 20, 40, 12))
+  vi.spyOn(screen.getByText('다음 줄'), 'getBoundingClientRect').mockReturnValue(new DOMRect(20, 40, 80, 12))
+  const selection = window.getSelection()!
+  selection.setBaseAndExtent(start.firstChild!, 0, start.firstChild!, 1)
+  fireEvent.mouseUp(layer, { button: 0, clientX: 130, clientY: 25 })
+  expect(selection.focusNode).toBe(end.firstChild)
+  expect(selection.focusOffset).toBe(3)
+  selection.removeAllRanges()
+})
+
+test.each(['empty', 'failed'])('retains the canvas for %s native PDF text', async (mode) => {
+  const stream = vi.fn(() => {
+    if (mode === 'failed') throw new Error('no text')
+    return []
+  })
+  getPage.mockResolvedValue(mockPage(stream))
+  const { container } = render(<PdfViewer documentId={7} />)
+  await waitFor(() => expect(stream).toHaveBeenCalled())
+  expect(screen.getByLabelText('1페이지').getAttribute('data-painted')).toBe('true')
+  expect(container.querySelector('.pdf-text-layer')).toBeNull()
+  expect(screen.queryByRole('alert')).toBeNull()
 })
 
 test('updates the current page when the viewer scrolls', async () => {

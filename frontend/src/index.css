@@ -83,8 +83,31 @@
   margin: 0 auto; background: white; box-shadow: 0 2px 8px #2b365417, 0 0 0 1px #33395c0a;
 }
 .pdf-page > * { grid-area: 1 / 1; }
+.pdf-page-surface { position: absolute; inset: 0; overflow: clip; pointer-events: none; }
 .pdf-page canvas { width: 100%; height: 100%; position: absolute; inset: 0; opacity: 0; transition: opacity .24s ease; }
 .pdf-page canvas[data-painted] { opacity: 1; }
+/* PDF.js places text in PDF page coordinates. Zoom the same nodes to preserve selections. */
+.pdf-text-layer {
+  position: absolute; top: 0; left: 0; overflow: clip; transform-origin: 0 0; scale: var(--page-scale); pointer-events: auto;
+  --scale-round-x: .01px; --scale-round-y: .01px;
+  line-height: 1; text-align: left; letter-spacing: normal; word-spacing: normal;
+  -webkit-text-size-adjust: none; text-size-adjust: none; forced-color-adjust: none;
+}
+.pdf-text-layer[data-main-rotation="90"] { transform: rotate(90deg) translateY(-100%); }
+.pdf-text-layer[data-main-rotation="180"] { transform: rotate(180deg) translate(-100%, -100%); }
+.pdf-text-layer[data-main-rotation="270"] { transform: rotate(270deg) translateX(-100%); }
+.pdf-text-layer::after {
+  content: ''; position: absolute; inset: 0; user-select: none; -webkit-user-select: none;
+}
+.pdf-text-layer :is(span, br) {
+  z-index: 1;
+  position: absolute; transform-origin: 0 0; white-space: pre; color: transparent;
+  font-size: calc(var(--total-scale-factor) * var(--min-font-size, 1) * var(--font-height, 0px));
+  transform: rotate(var(--rotate, 0deg)) scaleX(var(--scale-x, 1)) scale(calc(1 / var(--min-font-size, 1)));
+  cursor: text; -webkit-user-select: text; user-select: text;
+}
+.pdf-text-layer span::selection { color: transparent; background: rgb(66 139 207 / 32%); }
+.pdf-text-layer br::selection { background: transparent; }
 .pdf-page [role=alert] { place-self: center; }
 .pdf-page-note-badge {
   position: sticky; right: 8px; justify-self: end; align-self: start; margin: 8px;

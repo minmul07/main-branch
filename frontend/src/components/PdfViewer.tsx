@@ -1,7 +1,7 @@
 import PdfLoading from './PdfLoading'
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from 'react'
-import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist'
-import type { PDFDocumentProxy } from 'pdfjs-dist'
+import { getDocument, GlobalWorkerOptions, TextLayer } from 'pdfjs-dist'
+import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist'
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import { API_BASE_URL } from '../config'
 import type { CSSProperties, KeyboardEvent, ReactNode } from 'react'
@@ -31,9 +31,60 @@ function readingEdge(area: HTMLElement) {
 
 type PageSize = { width: number; height: number }
 
+// Releasing in the margin should finish the line, even if the last mousemove skipped its last word.
+function finishLineSelection(event: React.MouseEvent<HTMLDivElement>) {
+  const layer = event.currentTarget.firstElementChild
+  if (event.button !== 0 || !layer || event.target !== layer || layer.getAttribute('data-main-rotation') !== '0') return
+  const selection = window.getSelection()
+  if (!selection?.anchorNode || selection.isCollapsed || !layer.contains(selection.anchorNode)) return
+
+  let closest: HTMLElement | undefined
+  let distance = Infinity
+  let after = false
+  for (const span of layer.querySelectorAll('span')) {
+    const rect = span.getBoundingClientRect()
+    if (event.clientY < rect.top || event.clientY > rect.bottom || !rect.width) continue
+    const gap = Math.max(rect.left - event.clientX, event.clientX - rect.right)
+    if (gap < distance) {
+      closest = span
+      distance = gap
+      after = (event.clientX > rect.right) !== (span.dir === 'rtl')
+    }
+  }
+  const text = closest?.firstChild
+  if (text instanceof Text && distance >= 0) selection.extend(text, after ? text.length : 0)
+}
+
+function PdfTextLayer({ page }: { page: PDFPageProxy }) {
+  const host = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const target = host.current
+    if (!target) return
+    const container = document.createElement('div')
+    container.className = 'pdf-text-layer'
+    let layer: TextLayer | undefined
+    let active = true
+    async function renderText() {
+      // Use the original PDF stream only. A text failure must not hide the canvas.
+      const viewport = page.getViewport({ scale: CSS_UNITS })
+      container.style.setProperty('--total-scale-factor', String(viewport.scale * page.userUnit))
+      layer = new TextLayer({ textContentSource: page.streamTextContent(), container, viewport })
+      await layer.render()
+      if (active && layer.textDivs.length) target?.append(container)
+    }
+    void renderText().catch(() => { container.remove() })
+    return () => {
+      active = false
+      layer?.cancel()
+      container.remove()
+    }
+  }, [page])
+  return <div ref={host} className="pdf-text-host" onMouseUp={finishLineSelection} />
+}
+
 function PdfPage({ pdf, pageNumber, visible, scale, defaultSize, children }: { pdf: PDFDocumentProxy; pageNumber: number; visible: boolean; scale: number; defaultSize: PageSize; children?: ReactNode }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
-  const [size, setSize] = useState<PageSize | null>(null)
+  const [pageInfo, setPageInfo] = useState<(PageSize & { page: PDFPageProxy }) | null>(null)
   const [error, setError] = useState(false)
   const [attempt, setAttempt] = useState(0)
 
@@ -51,7 +102,7 @@ function PdfPage({ pdf, pageNumber, visible, scale, defaultSize, children }: { p
           const context = canvas.getContext('2d')
           if (!context) throw new Error('Canvas unavailable')
           const base = page.getViewport({ scale: CSS_UNITS })
-          setSize({ width: base.width, height: base.height })
+          setPageInfo({ width: base.width, height: base.height, page })
           // Bound each bitmap on high-DPI screens at large manual zoom levels.
           const density = Math.min(scale * (window.devicePixelRatio || 1), Math.sqrt(12_000_000 / (base.width * base.height)))
           const viewport = page.getViewport({ scale: CSS_UNITS * density })
@@ -76,10 +127,13 @@ function PdfPage({ pdf, pageNumber, visible, scale, defaultSize, children }: { p
     return () => { cancelled = true; renderTask?.cancel() }
   }, [pdf, pageNumber, visible, scale, error, attempt])
 
-  const dimensions = size ?? defaultSize
+  const dimensions = pageInfo ?? defaultSize
   return <div className="pdf-page" data-page={pageNumber} style={{ width: dimensions.width * scale, aspectRatio: `${dimensions.width} / ${dimensions.height}` }}>
     {error && <div role="alert"><p>{pageNumber}페이지를 표시하지 못했습니다.</p><button type="button" onClick={() => { setError(false); setAttempt((value) => value + 1) }}>다시 시도</button></div>}
-    {visible && <canvas ref={canvasRef} aria-label={`${pageNumber}페이지`} hidden={error} />}
+    {visible && <div className="pdf-page-surface" style={{ '--page-scale': scale } as CSSProperties}>
+      <canvas ref={canvasRef} aria-label={`${pageNumber}페이지`} hidden={error} />
+      {pageInfo && !error && <PdfTextLayer page={pageInfo.page} />}
+    </div>}
     {children}
   </div>
 }
@@ -206,7 +260,7 @@ export default function PdfViewer({ documentId, showNotes = false, initialPage }
       const sx = from.width / to.width
       const sy = from.height / to.height
       if (Math.abs(dx) < 1 && Math.abs(dy) < 1 && Math.abs(sx - 1) < 0.01) continue
-      page.querySelector('canvas')?.animate(
+      page.querySelector('.pdf-page-surface')?.animate(
         [{ transformOrigin: '0 0', transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})` }, { transformOrigin: '0 0', transform: 'none' }],
         { duration: MEMO_FLIP_MS, easing: 'ease' },
       )
