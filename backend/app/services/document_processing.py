@@ -1,7 +1,7 @@
 import logging
 from io import BytesIO
 from pathlib import Path
-from threading import Event
+from threading import Event, Lock
 
 from sqlalchemy import Engine, select, text, update
 from sqlalchemy.orm import Session
@@ -25,6 +25,16 @@ from backend.app.services.text_extraction import (
 
 logger = logging.getLogger(__name__)
 POLL_INTERVAL_SECONDS = 0.5
+
+
+# 단일 프로세스의 작업 스레드와 API가 공유한다. 재사용 가능한 자료 ID 대신 원본의 고유 이름을 쓴다.
+_progress_lock = Lock()
+_ocr_progress: dict[str, tuple[int, int]] = {}
+
+
+def get_ocr_progress(stored_name: str) -> tuple[int, int] | None:
+    with _progress_lock:
+        return _ocr_progress.get(stored_name)
 
 
 class ProcessingNotFoundError(Exception):
@@ -129,7 +139,14 @@ def process_document(engine: Engine, document: Document, upload_dir: Path) -> No
             for page_number, (_, kind) in enumerate(results, start=1)
             if kind == PageKind.IMAGE
         ]
-        ocr_texts = ocr.recognize_pages(original, image_pages)
+
+        def report_progress(done: int) -> None:
+            with _progress_lock:
+                _ocr_progress[document.stored_name] = (done, len(image_pages))
+
+        if image_pages:
+            report_progress(0)
+        ocr_texts = ocr.recognize_pages(original, image_pages, on_progress=report_progress)
         _finish_processing(engine, document, results, ocr_texts)
         return
     except FileNotFoundError:
@@ -146,6 +163,9 @@ def process_document(engine: Engine, document: Document, upload_dir: Path) -> No
     except Exception:
         error_code = ProcessingErrorCode.PROCESSING_ERROR
         logger.exception("PDF processing failed: document_id=%s", document.id)
+    finally:
+        with _progress_lock:
+            _ocr_progress.pop(document.stored_name, None)
     _finish_processing(engine, document, error_code)
 
 

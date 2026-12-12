@@ -170,12 +170,31 @@ def test_real_tesseract_reads_scanned_page(require_tesseract: None) -> None:
 # --- 처리 흐름 연결 ---
 
 
+def test_ocr_progress_is_visible_only_during_recognition(engine: Engine, monkeypatch: MonkeyPatch) -> None:
+    document = upload(engine, multi_page_pdf([None, "text", None]))
+    url = f"/documents/{document.id}/processing"
+    client = TestClient(app)
+    snapshots = []
+
+    def recognize(_command, _png):
+        snapshots.append(client.get(url).json()["ocr_progress"])
+        return "recognized"
+
+    monkeypatch.setattr(ocr, "recognize_pages", real_recognize_pages)
+    monkeypatch.setattr(ocr, "_find_tesseract", lambda: "test")
+    monkeypatch.setattr(ocr, "_recognize_image", recognize)
+    process_next(engine)
+    assert snapshots == [{"completed": 0, "total": 2}, {"completed": 1, "total": 2}]
+    assert document_processing.get_ocr_progress(document.stored_name) is None
+    assert "ocr_progress" not in client.get(url).json()
+
+
 def test_only_image_pages_are_sent_to_ocr_and_stored_separately(
     engine: Engine, monkeypatch: MonkeyPatch
 ) -> None:
     requested: list[list[int]] = []
 
-    def fake_recognize(_source: BytesIO, page_numbers: list[int]) -> dict[int, str]:
+    def fake_recognize(_source: BytesIO, page_numbers: list[int], **_kwargs) -> dict[int, str]:
         requested.append(page_numbers)
         return {page_number: f"OCR {page_number}" for page_number in page_numbers}
 
@@ -195,7 +214,7 @@ def test_only_image_pages_are_sent_to_ocr_and_stored_separately(
 def test_mixed_and_text_pages_are_not_sent_to_ocr(engine: Engine, monkeypatch: MonkeyPatch) -> None:
     requested: list[list[int]] = []
     monkeypatch.setattr(
-        ocr, "recognize_pages", lambda _source, pages: requested.append(pages) or {}
+        ocr, "recognize_pages", lambda _source, pages, **_kwargs: requested.append(pages) or {}
     )
     mixed = upload(engine, mixed_page_pdf())
     text_only = upload(engine, multi_page_pdf(["Alpha"]))
@@ -219,7 +238,7 @@ def test_ocr_failure_keeps_pages_and_retry_completes(
 ) -> None:
     document = upload(engine, multi_page_pdf(["Alpha", None]))
 
-    def fail(_source: BytesIO, _pages: list[int]) -> dict[int, str]:
+    def fail(_source: BytesIO, _pages: list[int], **_kwargs) -> dict[int, str]:
         raise error
 
     with monkeypatch.context() as patch:
@@ -229,7 +248,7 @@ def test_ocr_failure_keeps_pages_and_retry_completes(
     assert job_state(engine, document.id) == ("failed", expected_code)
     assert page_state(engine, document.id) == []
 
-    monkeypatch.setattr(ocr, "recognize_pages", lambda _source, pages: dict.fromkeys(pages, "복구됨"))
+    monkeypatch.setattr(ocr, "recognize_pages", lambda _source, pages, **_kwargs: dict.fromkeys(pages, "복구됨"))
     with TestClient(app) as client:
         url = f"/documents/{document.id}/processing"
         failed = client.get(url).json()
@@ -243,7 +262,7 @@ def test_ocr_failure_does_not_affect_other_documents(engine: Engine, monkeypatch
     scanned = upload(engine, multi_page_pdf([None]))
     other = upload(engine, multi_page_pdf(["Beta"]))
 
-    def fail_on_images(_source: BytesIO, pages: list[int]) -> dict[int, str]:
+    def fail_on_images(_source: BytesIO, pages: list[int], **_kwargs) -> dict[int, str]:
         if pages:
             raise ocr.OcrFailedError("boom")
         return {}

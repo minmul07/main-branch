@@ -28,5 +28,5 @@ def fake_ocr(request: FixtureRequest, monkeypatch: MonkeyPatch) -> None:
     """
     if request.node.get_closest_marker("real_ocr") is None:
         monkeypatch.setattr(
-            ocr, "recognize_pages", lambda _source, page_numbers: dict.fromkeys(page_numbers, "")
+            ocr, "recognize_pages", lambda _source, page_numbers, **_kwargs: dict.fromkeys(page_numbers, "")
         )
