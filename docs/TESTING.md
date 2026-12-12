@@ -162,8 +162,9 @@ uv run pytest
 
 ## 학습 화면 개편 (#47)
 
-- Node 26.15.0에서 `npm ci`, `npm run build`, `npm run lint`를 통과했습니다. `npm test`는 11개 파일 95개 테스트가 3회 연속 통과했습니다.
-- `UploadDialog.test.tsx`에서 파일 선택·드롭, 4×4 주차 선택과 방향키·Escape, 누락 방지 및 실패 항목 재전송을 검사합니다. `DocumentProcessingStatus.test.tsx`에서 2/8장일 때 25% 채움과 완료 후 표시 제거를 검사합니다.
+- Node 26.15.0에서 `npm ci`, `npm run build`, `npm run lint`를 통과했습니다. `npm test`는 11개 파일 96개 테스트가 3회 연속 통과했습니다.
+- `UploadDialog.test.tsx`에서 파일 선택·드롭, 4×4 주차 팝업의 독립적인 닫기와 재선택, 방향키·Escape, 누락 방지 및 실패 항목 재전송을 검사합니다. `DocumentProcessingStatus.test.tsx`에서 2/8장일 때 25% 채움과 완료 후 표시 제거를 검사합니다.
+- 내장 브라우저 801×1261에서 주차 팝업을 열어도 업로드 창 크기와 위치가 유지되고 팝업은 226×226px, 각 버튼은 46×46px로 표시됨을 확인했습니다. 320×568에서는 위쪽으로 열리고 16주차 선택 후 다시 열기와 Escape로 초점 복귀를 확인했습니다.
 - 격리 Docker 서버에서 백엔드 테스트 303개를 통과했습니다. 이미지·텍스트 혼합 PDF로 OCR 대상 수와 완료 수, 종료 후 카운터 정리를 확인합니다. 내장 브라우저 360px에서 48쪽 스캔 PDF의 12주차 업로드를 확인하고, 1120px에서 OCR 중 PDF 열기와 진행 표시, 완료 후 일반 목록 복귀를 확인했습니다.
 - `PdfViewer.test.tsx`에서 메모 목차의 페이지 정렬과 이동, 재조회 방지, 집중 모드, Page Up·Down, 좁은 화면 전환 시 배율과 초안 유지를 확인합니다.
 - `PageNotes.test.tsx`에서 페이지를 바꾼 뒤 수정 내용을 복원하고 ⌘+Enter로 저장합니다. `SearchPanel.test.tsx`는 결과를 닫은 후 수신된 응답이 화면을 다시 열지 않는지 확인합니다.

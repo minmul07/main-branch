@@ -177,16 +177,17 @@ mark { border-radius: 3px; background: #ffe59e; color: var(--ink); }
 .week-selector button[aria-expanded=true] { border-color: var(--accent); background: white; }
 .week-selector .icon { width: 14px; transform: rotate(90deg); transition: transform .2s; }
 .week-selector button[aria-expanded=true] .icon { transform: rotate(-90deg); }
-.week-options {
-  grid-column: 1 / -1; grid-row: 2; display: grid; grid-template-rows: 1fr; padding-top: 8px;
-  transition: grid-template-rows .24s ease, opacity .2s, padding .24s;
+@keyframes week-pop { from { opacity: 0; transform: scale(.94); } }
+.week-grid {
+  position: fixed; inset: auto; margin: 0; width: min(226px, 100vw - 16px, 100dvh - 16px); aspect-ratio: 1;
+  display: grid; grid-template: repeat(4, minmax(0, 1fr)) / repeat(4, minmax(0, 1fr)); gap: 6px;
+  padding: 11px; border: 1px solid var(--line); border-radius: 16px; background: white;
+  box-shadow: 0 10px 32px #203e5526, 0 2px 6px #203e5512; animation: week-pop .16s ease-out;
 }
-.week-options[inert] { grid-template-rows: 0fr; opacity: 0; padding: 0; visibility: hidden; transition: grid-template-rows .24s, opacity .2s, padding .24s, visibility 0s .24s; }
-.week-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); min-height: 0; overflow: hidden; }
-.week-grid button { margin: 3px; min-height: 40px; background: white; color: var(--ink); }
+.week-grid button { min-height: 0; padding: 0; background: var(--soft); color: var(--ink); font-variant-numeric: tabular-nums; }
 .week-grid button:hover:enabled { background: var(--tint); color: var(--hover); }
 .week-grid button:focus-visible { outline-offset: -2px; outline-width: 2px; }
-.week-grid button[aria-pressed=true] { color: white; background: var(--accent); }
+.week-grid button[aria-pressed=true], .week-grid button[aria-pressed=true]:hover:enabled { color: white; background: var(--accent); }
 @keyframes spin { to { transform: rotate(360deg); } }
 .busy-ring { display: inline-block; width: 16px; height: 16px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: spin .85s linear infinite; }
 @media (max-width: 640px) {

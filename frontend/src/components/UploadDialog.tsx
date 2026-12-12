@@ -1,5 +1,5 @@
 import { Icon } from './StudyArt'
-import { useEffect, useRef, useState } from 'react'
+import { useId, useLayoutEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useDialogFocus } from '../hooks/useDialogFocus'
 import type { DialogReturnFocusRef } from '../hooks/useDialogFocus'
@@ -15,24 +15,46 @@ function WeekPicker({ item, open, disabled, onToggle, onSelect }: {
   const trigger = useRef<HTMLButtonElement>(null)
   const grid = useRef<HTMLDivElement>(null)
   const label = `${item.file.name} 주차`
-  useEffect(() => {
-    if (!open) return
-    const buttons = grid.current?.querySelectorAll('button')
-    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-    buttons?.[Math.max(0, weeks.indexOf(item.week))]?.focus({ preventScroll: !reduced })
+  const popupId = useId()
+  useLayoutEffect(() => {
+    const anchor = trigger.current
+    const popup = grid.current
+    if (!open || !anchor || !popup) return
+
+    // The top layer keeps the picker inside the dialog's focus scope without clipping it to the file row.
+    anchor.scrollIntoView?.({ block: 'nearest' })
+    popup.popover = 'manual'
+    popup.showPopover?.()
+    const position = () => {
+      const rect = anchor.getBoundingClientRect()
+      const size = popup.offsetWidth
+      const gap = 8
+      const below = window.innerHeight - rect.bottom
+      const above = below < size + gap * 2 && rect.top > below
+      const top = above ? rect.top - size - gap : rect.bottom + gap
+      popup.style.top = `${Math.max(gap, Math.min(top, window.innerHeight - size - gap))}px`
+      popup.style.left = `${Math.max(gap, Math.min(rect.right - size, window.innerWidth - size - gap))}px`
+      popup.style.transformOrigin = above ? 'bottom right' : 'top right'
+    }
+    position()
+    window.addEventListener('resize', position)
+    window.addEventListener('scroll', position, true)
+    popup.querySelectorAll('button')[Math.max(0, weeks.indexOf(item.week))]?.focus({ preventScroll: true })
+    return () => {
+      window.removeEventListener('resize', position)
+      window.removeEventListener('scroll', position, true)
+      popup.hidePopover?.()
+    }
   }, [open, item.week])
 
   return <>
     <div className="week-selector">
-      <button type="button" ref={trigger} disabled={disabled} aria-expanded={open}
+      <button type="button" ref={trigger} disabled={disabled} aria-expanded={open} aria-controls={open ? popupId : undefined}
         aria-label={`${label} ${item.week || '선택'}`} onClick={() => onToggle(!open)}>
         {item.week || '선택'}<Icon name="right" />
       </button>주차
     </div>
-    <div className="week-options" inert={!open} onTransitionEnd={(event) => {
-      if (open && event.propertyName === 'grid-template-rows') grid.current?.scrollIntoView?.({ block: 'nearest' })
-    }}>
-      <div ref={grid} className="week-grid" role="group" aria-label={label} onKeyDown={(event) => {
+    {open && <div ref={grid} id={popupId} className="week-grid" role="group" aria-label={label} onKeyDown={(event) => {
         const offsets: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -4, ArrowDown: 4 }
         const buttons = Array.from(event.currentTarget.querySelectorAll('button'))
         const index = buttons.indexOf(event.target as HTMLButtonElement)
@@ -51,8 +73,7 @@ function WeekPicker({ item, open, disabled, onToggle, onSelect }: {
             onToggle(false)
             trigger.current?.focus()
           }}>{week}</button>)}
-      </div>
-    </div>
+    </div>}
   </>
 }
 
@@ -105,14 +126,18 @@ export default function UploadDialog({ subjectId, returnFocusRef, onClose, onUpl
     }
     busy.current = false; setPending(false)
   }
-  return <div className="subject-modal-backdrop" onClick={(event) => { if (event.target === event.currentTarget && !pending) close() }}><section ref={dialogRef} className="subject-modal upload-modal" role="dialog" aria-modal="true" aria-labelledby="upload-title" onKeyDown={(event) => { if (event.key === 'Escape' && !pending) {
+  return <div className="subject-modal-backdrop" onClick={(event) => {
+    if (picker !== null && !(event.target as Element).closest('.week-selector, .week-grid')) {
+      if (event.target === event.currentTarget) dialogRef.current?.querySelector<HTMLButtonElement>('.week-selector [aria-expanded=true]')?.focus()
+      setPicker(null)
+    } else if (event.target === event.currentTarget && !pending) close()
+  }}>
+    <section ref={dialogRef} className="subject-modal upload-modal" role="dialog" aria-modal="true" aria-labelledby="upload-title" onKeyDown={(event) => { if (event.key === 'Escape' && !pending) {
       if (picker !== null) setPicker(null)
       else close()
     } }} tabIndex={-1}>
     <header className="subject-modal-header"><h2 id="upload-title">PDF 자료 추가</h2><button className="subject-modal-close" type="button" aria-label="팝업 닫기" disabled={pending} onClick={close}>×</button></header>
-    <form onSubmit={submit} onClick={(event) => {
-      if (!(event.target as Element).closest('.week-selector, .week-options')) setPicker(null)
-    }}>
+    <form onSubmit={submit}>
       <div className="upload-drop" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); if (!pending) add(e.dataTransfer.files) }}><Icon name="upload" /><strong>PDF를 여기에 놓으세요</strong><p>또는 기기에서 파일을 선택하세요</p><button type="button" disabled={pending} onClick={() => inputRef.current?.click()}>파일 선택하기</button><input ref={inputRef} type="file" accept=".pdf,application/pdf" multiple hidden onChange={(e) => { if (e.target.files) add(e.target.files); e.target.value = '' }} /></div>
       {notice && <p role="alert">{notice}</p>}
       <ul className="upload-list">{items.map((item) => (
