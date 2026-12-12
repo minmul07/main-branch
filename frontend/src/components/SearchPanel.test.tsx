@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, expect, test, vi } from 'vitest'
 import SearchPanel from './SearchPanel'
 import type { SearchResult } from '../types'
@@ -119,4 +119,16 @@ test('blank search clears earlier results', async () => {
   search('  ')
   expect(screen.queryByRole('list')).toBeNull()
   expect(screen.getByRole('alert').textContent).toBe('검색어를 입력하세요.')
+})
+test('closing search ignores a response that arrives later', async () => {
+  let resolve!: (response: Response) => void
+  const pending = new Promise<Response>((complete) => { resolve = complete })
+  vi.stubGlobal('fetch', vi.fn().mockReturnValue(pending))
+  render(<SearchPanel onSelect={() => {}} />)
+  search('linked')
+  fireEvent.click(screen.getByRole('button', { name: '결과 닫기' }))
+  await act(async () => { resolve(ok([first])); await pending })
+  expect(screen.queryByRole('status')).toBeNull()
+  expect(screen.queryByRole('list')).toBeNull()
+  expect(screen.getByRole<HTMLInputElement>('searchbox').value).toBe('')
 })

@@ -5,6 +5,7 @@ import type { PageTarget, SearchResult, Subject } from './types'
 import SubjectCreateForm from './components/SubjectCreateForm'
 import SubjectDocumentsPage from './components/SubjectDocumentsPage'
 import DeleteDialog from './components/DeleteDialog'
+import { Brand, Icon } from './components/StudyArt'
 import SearchPanel from './components/SearchPanel'
 
 function routeId() {
@@ -53,6 +54,10 @@ function App() {
     document.addEventListener('click', closeOutside)
     return () => document.removeEventListener('click', closeOutside)
   }, [openMenuId])
+  useEffect(() => {
+    document.title = `Folio · ${active?.name ?? '내 수업'}`
+  }, [active])
+
   function navigate(id: number | null) {
     window.history.pushState({}, '', id === null ? '/' : `/subjects/${id}`)
     setActiveId(id); setSelectedId(null); setPageTarget(null); setOpenMenuId(null); setDeleting(null)
@@ -92,22 +97,33 @@ function App() {
         <SubjectDocumentsPage key={active.id} subject={active} selectedDocumentId={selectedId} pageTarget={pageTarget} onBack={() => navigate(null)} onSelectDocument={selectDocument} /> :
         <section className="subject-not-found"><h1>과목을 찾을 수 없습니다.</h1><button type="button" onClick={() => navigate(null)}>내 수업으로 돌아가기</button></section> :
       <>
-        <header className="notebooks-header"><h1>내 수업</h1><button ref={addRef} className="new-notebook" type="button" aria-expanded={adding} aria-controls="add-subject" onClick={() => setAdding(true)}><span className="plus" aria-hidden="true">＋</span>수업 추가</button></header>
+        <header className="library-header">
+          <Brand />
+          <span><Icon name="file" />전체 자료 {subjects.reduce((sum, subject) => sum + subject.document_count, 0)}개</span>
+        </header>
         <SearchPanel onSelect={openResult} />
+        <header className="notebooks-header"><h1>내 수업</h1><span className="count">{subjects.length}</span><button ref={addRef} className="new-notebook" type="button" aria-expanded={adding} aria-controls="add-subject" onClick={() => setAdding(true)}><Icon name="plus" />수업 추가</button></header>
         {adding && <SubjectCreateForm onClose={() => setAdding(false)} onCreateSubject={create} returnFocusRef={addRef} />}
         {deleting && <DeleteDialog kind="subjects" id={deleting.id} name={deleting.name} documentCount={deleting.document_count} returnFocusRef={deleteFocus} onClose={() => setDeleting(null)} onDeleted={() => setSubjects((items) => items.filter((item) => item.id !== deleting.id))} onRefresh={refreshSubjects} />}
-        {subjects.length === 0 && <p>등록된 과목이 없습니다.</p>}
-        <ul className="notebook-grid" aria-label="과목 목록">{subjects.map((subject) => <li className={`notebook-card${openMenuId === subject.id ? ' has-open-menu' : ''}`} key={subject.id}>
+        {subjects.length === 0 && <div className="empty-library"><strong>등록된 과목이 없습니다.</strong><p>수업을 추가하고 주차별로 PDF를 모아 보세요.</p></div>}
+        <ul className="notebook-grid" aria-label="과목 목록">{subjects.map((subject) => <li className={`notebook-card${openMenuId === subject.id ? ' has-open-menu' : ''}`} key={subject.id} data-cover={subject.id % 4}>
           <a className="notebook-card-link" href={`/subjects/${subject.id}`} aria-label={`${subject.name} 과목 열기`} onClick={(event) => open(event, subject.id)} />
           <div className="notebook-card-top">
-            <div className="notebook-info" data-subject-menu>
-              <button className="notebook-info-toggle" type="button" aria-label={`${subject.name} 메뉴`} aria-haspopup="dialog" aria-expanded={openMenuId === subject.id} aria-controls={openMenuId === subject.id ? `subject-menu-${subject.id}` : undefined} onClick={() => setOpenMenuId((current) => current === subject.id ? null : subject.id)}>⋮</button>
+            <span className="book-cover" aria-hidden="true" />
+            <div className="notebook-info" data-subject-menu onKeyDown={(event) => {
+              if (event.key === 'Escape') {
+                setOpenMenuId(null)
+                event.currentTarget.querySelector('button')?.focus()
+              }
+            }}>
+              <button className="notebook-info-toggle" type="button" aria-label={`${subject.name} 메뉴`} aria-haspopup="dialog" aria-expanded={openMenuId === subject.id} aria-controls={openMenuId === subject.id ? `subject-menu-${subject.id}` : undefined} onClick={() => setOpenMenuId((current) => current === subject.id ? null : subject.id)}><Icon name="more" /></button>
               {openMenuId === subject.id && <div className="notebook-info-content" id={`subject-menu-${subject.id}`} role="dialog" aria-label={`${subject.name} 메뉴`}>
-                <button type="button" onClick={() => { deleteFocus.current = document.querySelector(`[aria-controls="subject-menu-${subject.id}"]`); setOpenMenuId(null); setDeleting(subject) }}>삭제</button>
+                <button type="button" onClick={() => { deleteFocus.current = document.querySelector(`[aria-controls="subject-menu-${subject.id}"]`); setOpenMenuId(null); setDeleting(subject) }}><Icon name="trash" />삭제</button>
               </div>}
             </div>
           </div>
-          <div className="notebook-card-text"><h2 title={subject.name}>{subject.name}</h2></div>
+          <div className="notebook-card-text"><h2 title={subject.name}>{subject.name}</h2><p>PDF 자료 {subject.document_count}개</p></div>
+          <Icon name="arrow" />
         </li>)}</ul>
       </>}
   </main>

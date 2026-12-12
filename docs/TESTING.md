@@ -160,6 +160,14 @@ uv run pytest
 
 # 프론트엔드 테스트
 
+## 학습 화면 개편 (#47)
+
+- Node 26.15.0에서 `npm ci`, `npm run build`, `npm run lint`를 통과했습니다. `npm test`는 11개 파일 93개 테스트가 3회 연속 통과했습니다.
+- `PdfViewer.test.tsx`에서 메모 목차의 페이지 정렬과 이동, 재조회 방지, 집중 모드, Page Up·Down, 좁은 화면 전환 시 배율과 초안 유지를 확인합니다.
+- `PageNotes.test.tsx`에서 페이지를 바꾼 뒤 수정 내용을 복원하고 ⌘+Enter로 저장합니다. `SearchPanel.test.tsx`는 결과를 닫은 후 수신된 응답이 화면을 다시 열지 않는지 확인합니다.
+- 2026-12-12 Windows 내장 브라우저에서 19쪽 PDF로 검색 결과에서 17쪽 열기, 16·19쪽 직접 이동, 집중 모드, 확대·너비 맞춤, 자료 목록과 메모 전환을 확인했습니다. 320~1440px에서 하단 시트와 페이지 옆 메모, 서랍과 고정 목록 사이를 전환하고 페이지 번호와 초안을 확인했습니다.
+- 격리된 Docker 서버(프론트엔드 25147, 백엔드 28047)에서 임시 PDF를 열고 Ctrl+Enter로 메모 추가, 수정 중 닫기와 복원, 제목 저장, 목차 이동, 삭제 확인과 초점 복귀를 검증했습니다. 실물 터치 기기와 macOS는 확인하지 않았습니다.
+
 ## #34 검증 기록 (2026-11-05)
 
 - `docker compose run --rm --no-deps backend uv run --locked pytest`: 160개 통과(Python 3.14.10, 기존 Starlette/httpx 사용 중단 예정 경고 1건). 임시 DB에서 집계 정확성·단일 SQL·업로드 및 삭제 후 개수·오래된 목록의 삭제 보호를 검증했습니다.
@@ -258,7 +266,7 @@ docker compose run --rm --no-deps frontend npm run lint
 1. 검증 대상 변경을 포함한 커밋을 새로운 폴더에 clone하고 해당 작업 브랜치를 checkout합니다. clone에 `.env`, `.venv`, `frontend/node_modules`, 로컬 DB가 없는지 확인합니다. 기존 작업 폴더의 파일을 복사해 검증을 대신하지 않습니다.
 2. 다른 실행 환경과 분리하려면 `COMPOSE_PROJECT_NAME`을 검증용 고유 이름으로 지정합니다. 기본 포트가 비어 있는 상태에서 `docker compose up --build`를 실행합니다.
 3. `docker compose ps`에서 두 서비스가 healthy인지 확인합니다. `curl -fsS http://127.0.0.1:8000/health`가 `{"status":"ok"}`를 반환하고 frontend 루트 페이지가 HTTP 200인지 확인합니다.
-4. 브라우저에서 `http://127.0.0.1:5173`을 열어 `App` 제목과 콘솔 오류 여부를 확인합니다. 검증용 clone에서 frontend 제목을 임시 변경하고 브라우저를 새로고침하지 않아도 반영되는지 확인한 후 복원합니다. backend에 임시 검증 endpoint를 추가해 자동 재시작 후 응답을 확인하고 복원합니다.
+4. 브라우저에서 `http://127.0.0.1:5173`을 열어 `Folio · 내 수업` 제목과 콘솔 오류 여부를 확인합니다. 검증용 clone에서 frontend 제목을 임시 변경하고 브라우저를 새로고침하지 않아도 반영되는지 확인한 후 복원합니다. backend에 임시 검증 endpoint를 추가해 자동 재시작 후 응답을 확인하고 복원합니다.
 5. backend 컨테이너에서 SQLAlchemy로 `SELECT 1`을 실행하고 검증용 테이블·데이터를 `/data/app.db`에 기록합니다. `docker compose down` 후 같은 프로젝트로 다시 실행해 기록을 읽을 수 있는지 확인합니다. `/health` 결과를 DB 검증으로 대체하지 않습니다.
 6. `BACKEND_PORT`와 `FRONTEND_PORT`를 다른 값으로 지정해 `docker compose config`의 포트와 기본 `VITE_API_BASE_URL`을 확인합니다. 명시적인 API URL도 반영되는지 확인합니다.
 7. 검증한 커밋, Docker·Compose·Python·Node 버전과 실행 결과를 기록합니다. 검증용 프로젝트에 대해서만 `docker compose down --volumes`로 데이터를 정리합니다. Windows·macOS에서 직접 확인하지 않았다면 해당 검증은 미수행으로 보고합니다.

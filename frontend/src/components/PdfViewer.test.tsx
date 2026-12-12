@@ -21,7 +21,7 @@ function renderViewerWithNotes() {
 beforeEach(() => {
   vi.clearAllMocks()
   HTMLElement.prototype.scrollTo = vi.fn()
-  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({} as CanvasRenderingContext2D)
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ drawImage: vi.fn() } as unknown as CanvasRenderingContext2D)
   getPage.mockResolvedValue({ getViewport: ({ scale }: { scale: number }) => ({ width: 100 * scale, height: 200 * scale }), render: () => ({ promise: Promise.resolve(), cancel }) })
   getDocument.mockReturnValue({ promise: Promise.resolve({ numPages: 2, getPage }), destroy })
   listDocumentNotes.mockResolvedValue([])
@@ -92,7 +92,8 @@ test('opens the notes of a page from its badge', async () => {
   renderViewerWithNotes()
   fireEvent.click(await screen.findByRole('button', { name: '2페이지 메모 2개 보기' }))
   expect(screen.getByRole('button', { name: '메모' }).getAttribute('aria-pressed')).toBe('true')
-  expect((screen.getByRole('textbox', { name: '페이지 번호' }) as HTMLInputElement).value).toBe('2')
+  // The notes can load before PDF.js has measured the first page.
+  await waitFor(() => expect(screen.getByRole<HTMLInputElement>('textbox', { name: '페이지 번호' }).value).toBe('2'))
   expect(document.activeElement).toBe(screen.getByRole('group', { name: '2페이지 메모' }))
 })
 
@@ -399,4 +400,55 @@ test('ignores an initial page the PDF does not have', async () => {
   render(<PdfViewer documentId={7} showNotes initialPage={9} />)
   await screen.findByText('/ 2')
   expect((screen.getByRole('textbox', { name: '페이지 번호' }) as HTMLInputElement).value).toBe('1')
+})
+test('opens the note index in page order and jumps without refetching', async () => {
+  listDocumentNotes.mockResolvedValue([note(1, 2, '그래프'), note(2, 1, '배열')])
+  renderViewerWithNotes()
+  fireEvent.click(await screen.findByLabelText('메모가 있는 페이지'))
+  const choices = screen.getAllByRole('button', { name: /페이지 .* 내용 1개/ })
+  expect(choices.map((button) => button.getAttribute('aria-label'))).toEqual(['1페이지 배열 내용 1개', '2페이지 그래프 내용 1개'])
+  fireEvent.click(choices[1])
+  await waitFor(() => expect(screen.getByRole<HTMLInputElement>('textbox', { name: '페이지 번호' }).value).toBe('2'))
+  expect(document.activeElement).toBe(screen.getByRole('group', { name: '2페이지 메모' }))
+  expect(listDocumentNotes).toHaveBeenCalledTimes(1)
+})
+
+test('focus mode and page keys leave text editing alone', async () => {
+  renderViewerWithNotes()
+  const focus = await screen.findByRole('button', { name: '집중 모드' })
+  const area = screen.getByRole('region', { name: 'PDF 페이지' })
+  const page = screen.getByRole<HTMLInputElement>('textbox', { name: '페이지 번호' })
+  fireEvent.click(focus)
+  fireEvent.keyDown(area, { key: 'PageDown' })
+  expect(page.value).toBe('2')
+  fireEvent.keyDown(page, { key: 'PageUp' })
+  expect(page.value).toBe('2')
+  fireEvent.keyDown(area, { key: 'PageUp' })
+  expect(page.value).toBe('1')
+  expect(focus.getAttribute('aria-pressed')).toBe('true')
+  fireEvent.keyDown(area, { key: 'Escape' })
+  expect(focus.getAttribute('aria-pressed')).toBe('false')
+  expect(getDocument).toHaveBeenCalledTimes(1)
+})
+
+test('uses the new width and notes layout together on a narrow resize', async () => {
+  let compact = false
+  vi.stubGlobal('matchMedia', () => ({ matches: compact }))
+  const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800)
+  try {
+    renderViewerWithNotes()
+    fireEvent.click(await screen.findByRole('button', { name: '메모' }))
+    fireEvent.click(screen.getByRole('button', { name: '다음' }))
+    fireEvent.click(screen.getByRole('button', { name: '2페이지에 메모 추가' }))
+    fireEvent.change(screen.getByLabelText('2페이지 새 메모'), { target: { value: '초안' } })
+    compact = true
+    width.mockReturnValue(390)
+    fireEvent.resize(window)
+    expect(document.querySelector('.pdf-page-margin')).toBeNull()
+    expect(screen.getByLabelText('확대 배율').textContent).toBe('293%')
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: '2페이지 새 메모' }).value).toBe('초안')
+  } finally {
+    width.mockRestore()
+    vi.unstubAllGlobals()
+  }
 })

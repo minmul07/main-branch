@@ -30,7 +30,7 @@ test('preserves input on failure and uses server id on success', async () => {
   fireEvent.click(await screen.findByRole('button', { name: '수업 추가' }))
   const input = screen.getByRole('textbox', { name: '과목 이름' }) as HTMLInputElement
   fireEvent.click(screen.getByRole('button', { name: '과목 추가' }))
-  expect(screen.getByRole('alert').textContent).toContain('입력하시오')
+  expect(screen.getByRole('alert').textContent).toBe('과목 이름을 입력하세요.')
   fireEvent.change(input, { target: { value: '가'.repeat(101) } })
   fireEvent.click(screen.getByRole('button', { name: '과목 추가' }))
   expect(screen.getByRole('alert').textContent).toContain('100자')

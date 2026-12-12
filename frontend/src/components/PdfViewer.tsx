@@ -1,10 +1,12 @@
-import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from 'react'
 import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import { API_BASE_URL } from '../config'
 import type { CSSProperties, KeyboardEvent, ReactNode } from 'react'
 import { useDocumentNotes } from '../hooks/useDocumentNotes'
+import { Icon } from './StudyArt'
+import NotesIndex from './NotesIndex'
 import PageNotes from './PageNotes'
 import PdfScrollbars from './PdfScrollbars'
 
@@ -17,33 +19,22 @@ const clampScale = (value: number) => Math.min(MAX_SCALE, Math.max(MIN_SCALE, va
 // The notes margin is 40% of the viewer, between 240px and 320px.
 const memoMarginWidth = (area: number) => Math.round(Math.min(320, Math.max(240, area * 0.4)))
 const COMPACT_QUERY = '(max-width: 760px)'
-function subscribeCompact(onChange: () => void) {
-  const query = window.matchMedia?.(COMPACT_QUERY)
-  query?.addEventListener('change', onChange)
-  return () => query?.removeEventListener('change', onChange)
-}
 const isCompact = () => window.matchMedia?.(COMPACT_QUERY).matches ?? false
 // The margin slides out before the layout changes; keep in sync with the memo-out animation in index.css.
 const MEMO_EXIT_MS = 180
 const MEMO_FLIP_MS = 220
 const canAnimate = () => !!window.matchMedia && !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+function readingEdge(area: HTMLElement) {
+  return area.getBoundingClientRect().top + (parseFloat(getComputedStyle(area).paddingTop) || 0)
+}
+
 type PageSize = { width: number; height: number }
 
-function PdfPage({ pdf, pageNumber, root, scale, defaultSize, children }: { pdf: PDFDocumentProxy; pageNumber: number; root: HTMLElement | null; scale: number; defaultSize: PageSize; children?: ReactNode }) {
-  const pageRef = useRef<HTMLDivElement>(null)
+function PdfPage({ pdf, pageNumber, visible, scale, defaultSize, children }: { pdf: PDFDocumentProxy; pageNumber: number; visible: boolean; scale: number; defaultSize: PageSize; children?: ReactNode }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
-  const [visible, setVisible] = useState(() => typeof IntersectionObserver === 'undefined')
   const [size, setSize] = useState<PageSize | null>(null)
   const [error, setError] = useState(false)
   const [attempt, setAttempt] = useState(0)
-
-  useEffect(() => {
-    if (!root || !pageRef.current) return
-    if (typeof IntersectionObserver === 'undefined') return
-    const observer = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting), { root, rootMargin: '100% 0px' })
-    observer.observe(pageRef.current)
-    return () => observer.disconnect()
-  }, [root])
 
   useEffect(() => {
     if (!visible || error) return
@@ -54,16 +45,24 @@ function PdfPage({ pdf, pageNumber, root, scale, defaultSize, children }: { pdf:
         try {
           const page = await pdf.getPage(pageNumber)
           if (cancelled || !canvasRef.current) return
-          const canvas = canvasRef.current
+          // Keep the last bitmap visible until the replacement is completely rendered.
+          const canvas = document.createElement('canvas')
           const context = canvas.getContext('2d')
           if (!context) throw new Error('Canvas unavailable')
           const base = page.getViewport({ scale: CSS_UNITS })
           setSize({ width: base.width, height: base.height })
-          const viewport = page.getViewport({ scale: CSS_UNITS * scale * (window.devicePixelRatio || 1) })
+          // Bound each bitmap on high-DPI screens at large manual zoom levels.
+          const density = Math.min(scale * (window.devicePixelRatio || 1), Math.sqrt(12_000_000 / (base.width * base.height)))
+          const viewport = page.getViewport({ scale: CSS_UNITS * density })
           canvas.width = viewport.width
           canvas.height = viewport.height
           renderTask = page.render({ canvas, canvasContext: context, viewport })
           await renderTask.promise
+          if (cancelled || !canvasRef.current) return
+          const display = canvasRef.current
+          display.width = canvas.width
+          display.height = canvas.height
+          display.getContext('2d')?.drawImage(canvas, 0, 0)
           return
         } catch {
           if (cancelled) return
@@ -76,9 +75,9 @@ function PdfPage({ pdf, pageNumber, root, scale, defaultSize, children }: { pdf:
   }, [pdf, pageNumber, visible, scale, error, attempt])
 
   const dimensions = size ?? defaultSize
-  return <div ref={pageRef} className="pdf-page" data-page={pageNumber} style={{ width: dimensions.width * scale, aspectRatio: `${dimensions.width} / ${dimensions.height}` }}>
+  return <div className="pdf-page" data-page={pageNumber} style={{ width: dimensions.width * scale, aspectRatio: `${dimensions.width} / ${dimensions.height}` }}>
     {error && <div role="alert"><p>{pageNumber}페이지를 표시하지 못했습니다.</p><button type="button" onClick={() => { setError(false); setAttempt((value) => value + 1) }}>다시 시도</button></div>}
-    {visible && <canvas key={scale} ref={canvasRef} aria-label={`${pageNumber}페이지`} hidden={error} />}
+    {visible && <canvas ref={canvasRef} aria-label={`${pageNumber}페이지`} hidden={error} />}
     {children}
   </div>
 }
@@ -91,8 +90,10 @@ type ViewerProps = {
 }
 
 export default function PdfViewer({ documentId, showNotes = false, initialPage }: ViewerProps) {
+  const [focused, setFocused] = useState(false)
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null)
   const [pageNumber, setPageNumber] = useState(1)
+  const [range, setRange] = useState({ first: 1, last: 1 })
   const [error, setError] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const [scrollArea, setScrollArea] = useState<HTMLDivElement | null>(null)
@@ -108,7 +109,7 @@ export default function PdfViewer({ documentId, showNotes = false, initialPage }
   const [pageSize, setPageSize] = useState<PageSize>({ width: 816, height: 1056 })
   const [firstPageSize, setFirstPageSize] = useState<PageSize>({ width: 816, height: 1056 })
   const [sizeKnown, setSizeKnown] = useState(false)
-  const [areaSize, setAreaSize] = useState({ width: 0, height: 0 })
+  const [areaSize, setAreaSize] = useState(() => ({ width: 0, height: 0, compact: isCompact() }))
   const notesId = useId()
   const notes = useDocumentNotes(documentId, showNotes)
   const pageInputRef = useRef<HTMLInputElement>(null)
@@ -123,7 +124,7 @@ export default function PdfViewer({ documentId, showNotes = false, initialPage }
   const pageBoxes = useRef<Map<number, DOMRect> | null>(null)
   // A new object per badge click so the request runs even when the page is already current.
   const [notesRequest, setNotesRequest] = useState<{ page: number } | null>(() => initialPage === undefined ? null : { page: initialPage })
-  const compact = useSyncExternalStore(subscribeCompact, isCompact, () => false)
+  const compact = areaSize.compact
   // Wide screens: every page row gets a notes margin. Fit-width pages end at
   // the margin, and pages wider than the viewer scroll underneath the sticky margin notes.
   const marginOpen = showNotes && memoOpen && !compact
@@ -131,7 +132,7 @@ export default function PdfViewer({ documentId, showNotes = false, initialPage }
   const sheetOpen = showNotes && memoOpen && compact
   const available = fit === 'width' ? areaSize.width - memoInset : areaSize.height - 40
   const dimension = fit === 'width' ? pageSize.width : pageSize.height
-  const scale = fit !== 'manual' && available > 0 && dimension > 0 ? clampScale(available / dimension) : manualScale
+  const scale = fit !== 'manual' && available > 0 && dimension > 0 ? Math.min(MAX_SCALE, available / dimension) : manualScale
 
   useLayoutEffect(() => {
     if (editingZoom) { zoomInputRef.current?.focus(); zoomInputRef.current?.select() }
@@ -170,11 +171,12 @@ export default function PdfViewer({ documentId, showNotes = false, initialPage }
   // Fit-width pages change height when the visible PDF width changes, so remember where the
   // current page was before the change and restore it after the new scale is rendered.
   function rememberReadingPosition() {
-    if (fit !== 'width' || !scrollArea) return
+    if (!scrollArea) return
     const page = scrollArea.querySelector<HTMLElement>(`[data-page="${pageNumber}"]`)
     const bounds = page?.getBoundingClientRect()
     if (page && bounds?.height) {
-      resizeAnchor.current = { page, offset: (scrollArea.getBoundingClientRect().top - bounds.top) / bounds.height }
+      const offset = (readingEdge(scrollArea) - bounds.top) / bounds.height
+      resizeAnchor.current = { page, offset }
     }
   }
 
@@ -202,7 +204,7 @@ export default function PdfViewer({ documentId, showNotes = false, initialPage }
       const sx = from.width / to.width
       const sy = from.height / to.height
       if (Math.abs(dx) < 1 && Math.abs(dy) < 1 && Math.abs(sx - 1) < 0.01) continue
-      page.animate(
+      page.querySelector('canvas')?.animate(
         [{ transformOrigin: '0 0', transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})` }, { transformOrigin: '0 0', transform: 'none' }],
         { duration: MEMO_FLIP_MS, easing: 'ease' },
       )
@@ -210,9 +212,11 @@ export default function PdfViewer({ documentId, showNotes = false, initialPage }
   })
 
   const measureScrollArea = useEffectEvent((area: HTMLDivElement) => {
-    const size = { width: area.clientWidth, height: area.clientHeight }
-    if (size.width === areaSize.width && size.height === areaSize.height) return
-    if (size.width !== areaSize.width) rememberReadingPosition()
+    // Commit the breakpoint and dimensions together. Otherwise a narrow sheet can
+    // remove the margin at the previous width and change the active page twice.
+    const size = { width: area.clientWidth, height: area.clientHeight, compact: isCompact() }
+    if (size.width === areaSize.width && size.height === areaSize.height && size.compact === compact) return
+    rememberReadingPosition()
     setAreaSize(size)
   })
 
@@ -222,7 +226,11 @@ export default function PdfViewer({ documentId, showNotes = false, initialPage }
     measure()
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
     observer?.observe(scrollArea)
-    return () => observer?.disconnect()
+    window.addEventListener('resize', measure)
+    return () => {
+      observer?.disconnect()
+      window.removeEventListener('resize', measure)
+    }
   }, [scrollArea])
 
   useLayoutEffect(() => {
@@ -238,14 +246,14 @@ export default function PdfViewer({ documentId, showNotes = false, initialPage }
       zoomAnchor.current = null
     } else if (resize) {
       const bounds = resize.page.getBoundingClientRect()
-      const top = scrollArea.scrollTop + bounds.top - scrollArea.getBoundingClientRect().top + bounds.height * resize.offset
+      const top = scrollArea.scrollTop + bounds.top - readingEdge(scrollArea) + bounds.height * resize.offset
       scrollArea.scrollTo({ top })
     }
 
     const boxes = pageBoxes.current
     pageBoxes.current = null
     if (boxes) animatePagesFrom(boxes)
-  }, [scale, scrollArea, areaSize, memoInset])
+  }, [scale, scrollArea, areaSize, memoInset, fit])
 
   // A page badge opens the notes for that page: scroll to it once the new layout is rendered.
   const runNotesRequest = useEffectEvent((page: number) => {
@@ -301,28 +309,47 @@ export default function PdfViewer({ documentId, showNotes = false, initialPage }
   function goToPage(number: number) {
     const page = scrollArea?.querySelector<HTMLElement>(`[data-page="${number}"]`)
     if (!scrollArea || !page) return
-    scrollArea.scrollTo({ top: scrollArea.scrollTop + page.getBoundingClientRect().top - scrollArea.getBoundingClientRect().top, behavior: 'auto' })
+    scrollArea.scrollTo({ top: scrollArea.scrollTop + page.getBoundingClientRect().top - readingEdge(scrollArea), behavior: 'auto' })
     setPageNumber(number)
     setPageInput(String(number))
   }
 
+  // Measure the same page boxes for navigation and rendering. A long jump can cross
+  // several viewport heights in one frame, before intersection callbacks arrive.
   function updateCurrentPage() {
     if (!scrollArea) return
     const viewport = scrollArea.getBoundingClientRect()
     const top = viewport.top
-    const pages = Array.from(scrollArea.querySelectorAll<HTMLElement>('[data-page]'))
-    const visiblePages = pages.filter((page) => {
+    const preload = scrollArea.clientHeight
+    let number = 0
+    let distance = Infinity
+    let first = 0
+    let last = 0
+    for (const page of scrollArea.querySelectorAll<HTMLElement>('[data-page]')) {
       const bounds = page.getBoundingClientRect()
-      return bounds.bottom > top && bounds.top < viewport.bottom
-    })
-    const current = visiblePages.reduce<HTMLElement | null>((closest, page) =>
-      Math.abs(page.getBoundingClientRect().top - top) < Math.abs((closest?.getBoundingClientRect().top ?? Infinity) - top) ? page : closest, null)
-    if (current) {
-      const number = Number(current.dataset.page)
+      const index = Number(page.dataset.page)
+      if (bounds.bottom > top - preload && bounds.top < viewport.bottom + preload) {
+        if (!first) first = index
+        last = index
+      }
+      if (bounds.bottom > top && bounds.top < viewport.bottom && Math.abs(bounds.top - top) < distance) {
+        distance = Math.abs(bounds.top - top)
+        number = index
+      }
+    }
+    if (first && (first !== range.first || last !== range.last)) setRange({ first, last })
+    if (number) {
       setPageNumber(number)
       if (document.activeElement !== pageInputRef.current) setPageInput(String(number))
     }
   }
+
+  const measurePages = useEffectEvent(updateCurrentPage)
+  useLayoutEffect(() => {
+    if (!pdf || !sizeKnown) return
+    const frame = requestAnimationFrame(() => measurePages())
+    return () => cancelAnimationFrame(frame)
+  }, [pdf, sizeKnown, scale, areaSize, memoInset, notesRequest])
 
   function submitPage() {
     const value = Number(pageInput)
@@ -330,7 +357,11 @@ export default function PdfViewer({ documentId, showNotes = false, initialPage }
     else setPageInput(String(pageNumber))
   }
 
-  function changeZoom(factor: number) { setFit('manual'); setManualScale(clampScale(scale * factor)) }
+  function changeZoom(factor: number) {
+    rememberReadingPosition()
+    setFit('manual')
+    setManualScale(clampScale(scale * factor))
+  }
 
   const finishMemoExit = useEffectEvent(() => {
     rememberReadingPosition()
@@ -353,6 +384,7 @@ export default function PdfViewer({ documentId, showNotes = false, initialPage }
   }
 
   function openNotesAt(page: number) {
+    setMemoLeaving(false)
     setMemoOpen(true)
     setNotesRequest({ page })
   }
@@ -371,6 +403,7 @@ export default function PdfViewer({ documentId, showNotes = false, initialPage }
     const input = zoomInput.trim().replace(/%$/, '').trim()
     const value = Number(input)
     if (/^\d+(?:\.\d+)?$/.test(input) && value >= MIN_SCALE * 100 && value <= MAX_SCALE * 100) {
+      rememberReadingPosition()
       setManualScale(value / 100)
       setFit('manual')
     }
@@ -378,36 +411,71 @@ export default function PdfViewer({ documentId, showNotes = false, initialPage }
   }
 
   return (
-    <div className="pdf-viewer">
+    <div className={focused ? 'pdf-viewer is-focused' : 'pdf-viewer'}
+      onKeyDown={(event) => {
+        if (event.defaultPrevented || (event.target as HTMLElement).closest('input, textarea, [role="dialog"]')) return
+        if (event.key === 'Escape' && focused) setFocused(false)
+        if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || !pdf) return
+        if (event.key === 'PageDown' || event.key === 'PageUp') {
+          event.preventDefault()
+          goToPage(Math.max(1, Math.min(pdf.numPages, pageNumber + (event.key === 'PageDown' ? 1 : -1))))
+        }
+      }}
+    >
       {pdf && <div className="pdf-toolbar" role="group" aria-label="PDF 뷰어 도구">
+        <div className="reading-progress" aria-hidden="true" style={{ transform: `scaleX(${pageNumber / pdf.numPages})` }} />
         <div className="pdf-toolbar-controls">
           <div>
             <button type="button" aria-label="이전" title="이전 페이지" disabled={pageNumber <= 1} onClick={() => goToPage(pageNumber - 1)}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m6 15 6-6 6 6" /></svg></button>
-            <form onSubmit={(event) => { event.preventDefault(); submitPage() }}><input ref={pageInputRef} aria-label="페이지 번호" inputMode="numeric" value={pageInput} onChange={(event) => setPageInput(event.target.value)} onBlur={submitPage} /> <span>/ {pdf.numPages}</span></form>
+            <form onSubmit={(event) => {
+              event.preventDefault()
+              if (pageInputRef.current && pageInputRef.current === document.activeElement) pageInputRef.current.blur()
+              else submitPage()
+            }}>
+              <input
+                ref={pageInputRef}
+                aria-label="페이지 번호"
+                inputMode="numeric"
+                value={pageInput}
+                onFocus={(event) => event.target.select()}
+                onChange={(event) => setPageInput(event.target.value)}
+                onBlur={submitPage}
+                onKeyDown={(event) => {
+                  if (event.key === 'Escape') {
+                    event.preventDefault()
+                    setPageInput(String(pageNumber))
+                  }
+                }}
+              />
+              <span>/ {pdf.numPages}</span>
+            </form>
             <button type="button" aria-label="다음" title="다음 페이지" disabled={pageNumber >= pdf.numPages} onClick={() => goToPage(pageNumber + 1)}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6" /></svg></button>
           </div>
           <div>
-            <button type="button" aria-label="축소" title="축소" disabled={scale <= MIN_SCALE} onClick={() => changeZoom(1 / 1.2)}>−</button>
+            <button type="button" aria-label="축소" title="축소" disabled={scale <= MIN_SCALE} onClick={() => changeZoom(1 / 1.2)}><Icon name="minus" /></button>
             {editingZoom ? <form onSubmit={(event) => { event.preventDefault(); restoreZoomFocus.current = true; submitZoom() }}><input ref={zoomInputRef} aria-label="확대 배율" inputMode="decimal" value={zoomInput} onChange={(event) => setZoomInput(event.target.value)} onBlur={submitZoom} onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); restoreZoomFocus.current = true; setEditingZoom(false) } }} /></form> : <button ref={zoomButtonRef} className="zoom-value" type="button" aria-label="확대 배율" title="확대 배율 입력" onClick={() => { setZoomInput(String(Math.round(scale * 100))); setEditingZoom(true) }}>{Math.round(scale * 100)}%</button>}
-            <button type="button" aria-label="확대" title="확대" disabled={scale >= MAX_SCALE} onClick={() => changeZoom(1.2)}>+</button>
-            <button type="button" aria-label={fit === 'width' ? '높이 맞춤' : '너비 맞춤'} title={fit === 'width' ? '높이 맞춤' : '너비 맞춤'} onClick={() => setFit(fit === 'width' ? 'height' : 'width')}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="6" y="4" width="12" height="16" rx="1" />{fit === 'width' ? <path d="M12 8v8m-2-6 2-2 2 2m-4 4 2 2 2-2" /> : <path d="M8 12h8m-6-2-2 2 2 2m4-4 2 2-2 2" />}</svg></button>
+            <button type="button" aria-label="확대" title="확대" disabled={scale >= MAX_SCALE} onClick={() => changeZoom(1.2)}><Icon name="plus" /></button>
+            <button type="button" aria-label={fit === 'width' ? '높이 맞춤' : '너비 맞춤'} title={fit === 'width' ? '높이 맞춤' : '너비 맞춤'} onClick={() => { rememberReadingPosition(); setFit(fit === 'width' ? 'height' : 'width') }}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="6" y="4" width="12" height="16" rx="1" />{fit === 'width' ? <path d="M12 8v8m-2-6 2-2 2 2m-4 4 2 2 2-2" /> : <path d="M8 12h8m-6-2-2 2 2 2m4-4 2 2-2 2" />}</svg></button>
           </div>
         </div>
-        {showNotes && <button
-          ref={memoToggleRef}
-          className="pdf-memo-toggle"
-          type="button"
-          aria-label="메모"
-          aria-controls={compact ? `${notesId}-sheet` : undefined}
-          aria-pressed={memoOpen && !memoLeaving}
-          title={memoOpen && !memoLeaving ? '메모 숨기기' : '메모 보기'}
-          onClick={toggleMemo}
-        >
-          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M13 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v8l-8 8Z" />
-            <path d="M13 21v-6a2 2 0 0 1 2-2h6M7 8h10m-10 4h3" />
-          </svg>
-        </button>}
+        <div className="reader-actions">
+          {showNotes && <NotesIndex notes={notes} current={pageNumber} onSelect={openNotesAt} />}
+          {showNotes && <button
+            ref={memoToggleRef}
+            className="pdf-memo-toggle"
+            type="button"
+            aria-label="메모"
+            aria-controls={compact ? `${notesId}-sheet` : undefined}
+            aria-pressed={memoOpen && !memoLeaving}
+            title={memoOpen && !memoLeaving ? '메모 숨기기' : '메모 보기'}
+            onClick={toggleMemo}
+          >
+            <Icon name="notes" /><span>메모</span>
+          </button>}
+          <button type="button" aria-label="집중 모드" title={focused ? '집중 모드 종료 (Esc)' : '집중 모드'} aria-pressed={focused} onClick={() => setFocused(!focused)}>
+            <Icon name={focused ? 'restore' : 'focus'} />
+          </button>
+        </div>
       </div>}
       <div
         className={`pdf-viewer-content${marginOpen ? ' has-notes-margin' : ''}${memoLeaving ? ' is-leaving' : ''}${sheetOpen ? ' has-notes-sheet' : ''}`}
@@ -421,11 +489,11 @@ export default function PdfViewer({ documentId, showNotes = false, initialPage }
                 : pdf ? Array.from({ length: pdf.numPages }, (_, index) => {
                   const page = index + 1
                   const pageNotes = notes.byPage.get(page) ?? []
-                  return <div key={page} className="pdf-page-row">
-                    <PdfPage pdf={pdf} pageNumber={page} root={scrollArea} scale={scale} defaultSize={firstPageSize}>
+                  return <div key={page} className="pdf-page-row" aria-current={page === pageNumber ? 'page' : undefined}>
+                    <PdfPage pdf={pdf} pageNumber={page} visible={page === pageNumber || (page >= range.first && page <= range.last)} scale={scale} defaultSize={firstPageSize}>
                       {showNotes && !marginOpen && notes.state === 'ready' && pageNotes.length > 0 && (
                         <button className="pdf-page-note-badge" type="button" aria-label={`${page}페이지 메모 ${pageNotes.length}개 보기`} title="메모 보기" onClick={() => openNotesAt(page)}>
-                          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M13 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v8l-8 8Z" /></svg>
+                          <Icon name="notes" />
                           {pageNotes.length}
                         </button>
                       )}
@@ -442,8 +510,8 @@ export default function PdfViewer({ documentId, showNotes = false, initialPage }
         {pdf && showNotes && compact && (
           <section id={`${notesId}-sheet`} className="pdf-notes-sheet" aria-labelledby={`${notesId}-sheet-title`} aria-hidden={!sheetOpen} inert={!sheetOpen}>
             <header>
-              <h3 id={`${notesId}-sheet-title`}>{pageNumber}페이지 메모</h3>
-              <button type="button" aria-label="메모 닫기" title="메모 닫기" onClick={() => { setMemoOpen(false); memoToggleRef.current?.focus() }}>×</button>
+              <h3 id={`${notesId}-sheet-title`}><Icon name="notes" />{pageNumber}페이지 메모</h3>
+              <button type="button" aria-label="메모 닫기" title="메모 닫기" onClick={() => { setMemoOpen(false); memoToggleRef.current?.focus() }}><Icon name="close" /></button>
             </header>
             <div className="pdf-notes-sheet-body">
               <PageNotes id={`${notesId}-sheet-group`} page={pageNumber} notes={notes.byPage.get(pageNumber) ?? []} api={notes} current variant="sheet" />

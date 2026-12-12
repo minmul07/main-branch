@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom'
 import type { DocumentNotes } from '../hooks/useDocumentNotes'
 import type { Note } from '../types'
 import ConfirmPopup from './ConfirmPopup'
+import { Icon } from './StudyArt'
 import NoteItem from './NoteItem'
 
 type Props = {
@@ -24,7 +25,7 @@ export default function PageNotes({ id, page, notes, api, current, variant }: Pr
   const addError = api.uncertainPages.has(page)
   const draft = api.drafts.get(page) ?? ''
   const ready = api.state === 'ready'
-  const [composing, setComposing] = useState(variant === 'sheet')
+  const [composing, setComposing] = useState(variant === 'sheet' || Boolean(draft))
   const [deleting, setDeleting] = useState<Note | null>(null)
   const [deleteError, setDeleteError] = useState('')
   const deleteFocus = useRef<HTMLElement | null>(null)
@@ -35,7 +36,7 @@ export default function PageNotes({ id, page, notes, api, current, variant }: Pr
 
   useLayoutEffect(() => {
     if (focusTarget.current === 'draft') draftInput.current?.focus()
-    else if (focusTarget.current === 'add') addButton.current?.focus()
+    else if (focusTarget.current === 'add') addButton.current?.focus({ preventScroll: true })
     focusTarget.current = null
   }, [composing])
 
@@ -64,6 +65,7 @@ export default function PageNotes({ id, page, notes, api, current, variant }: Pr
   }
 
   function handleDraftKey(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.nativeEvent.isComposing) return
     if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
       event.preventDefault()
       void submit()
@@ -99,6 +101,10 @@ export default function PageNotes({ id, page, notes, api, current, variant }: Pr
       aria-label={`${page}페이지 메모`}
       tabIndex={-1}
     >
+      {variant === 'margin' && <div className="margin-heading">
+        <span>{page}페이지</span>
+        {notes.length > 0 && <small>메모 {notes.length}개</small>}
+      </div>}
       {showStatus && api.state === 'loading' && <p className="pdf-memo-status" role="status">메모를 불러오는 중…</p>}
       {showStatus && api.state === 'error' && (
         <div className="pdf-memo-feedback" role="alert">
@@ -113,6 +119,8 @@ export default function PageNotes({ id, page, notes, api, current, variant }: Pr
               key={note.id}
               note={note}
               busy={busy}
+              edit={api.edits.get(note.id)}
+              onEdit={(edit) => api.setEdit(note.id, edit)}
               onSave={(title, content) => api.save(note, title, content)}
               onDelete={(trigger) => {
                 deleteFocus.current = trigger
@@ -138,12 +146,13 @@ export default function PageNotes({ id, page, notes, api, current, variant }: Pr
             placeholder="이 페이지에 메모 남기기"
             value={draft}
             maxLength={10000}
-            rows={variant === 'sheet' ? 2 : 3}
+            rows={variant === 'sheet' ? 3 : 4}
             disabled={adding}
             onChange={(event) => api.setDraft(page, event.target.value)}
             onKeyDown={handleDraftKey}
           />
           <div className="note-item-actions">
+            <small className="save-hint">Ctrl / ⌘ + Enter</small>
             {variant === 'margin' && <button type="button" onClick={closeComposer}>취소</button>}
             <button type="submit" className="note-primary-action" disabled={!draft.trim() || busy || addError || !ready}>{adding ? '추가 중…' : '추가'}</button>
           </div>
@@ -157,7 +166,7 @@ export default function PageNotes({ id, page, notes, api, current, variant }: Pr
           tabIndex={current || notes.length > 0 ? 0 : -1}
           onClick={openComposer}
         >
-          <span aria-hidden="true">+</span> 메모
+          <Icon name={draft ? 'pen' : 'plus'} />{draft ? '이어서 작성' : '메모 추가'}
         </button>
       ))}
       {deleting && createPortal(

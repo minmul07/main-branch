@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import type { FormEvent } from 'react'
+import { Icon, StudyArt } from './StudyArt'
 import { searchPages } from '../searchApi'
 import type { SearchResult } from '../types'
 
@@ -21,6 +22,13 @@ export default function SearchPanel({ onSelect }: SearchPanelProps) {
   const [emptyQuery, setEmptyQuery] = useState(false)
   // 늦게 도착한 이전 검색 결과가 최신 결과를 덮어쓰지 않도록 요청 번호를 센다.
   const requestId = useRef(0)
+
+  function clear() {
+    requestId.current++
+    setInput('')
+    setState('idle')
+    setEmptyQuery(false)
+  }
 
   async function run(query: string) {
     const id = ++requestId.current
@@ -53,17 +61,24 @@ export default function SearchPanel({ onSelect }: SearchPanelProps) {
 
   return (
     <section className="search-panel" aria-label="자료 검색">
-      <form className="search-form" role="search" onSubmit={submit}>
-        <input
-          type="search"
-          aria-label="검색어"
-          placeholder="모든 수업에서 검색"
-          maxLength={100}
-          value={input}
-          onChange={(event) => setInput(event.target.value)}
-        />
-        <button type="submit" disabled={state === 'loading'}>검색</button>
-      </form>
+      <div className="search-banner">
+        <StudyArt />
+        <h2>강의자료 검색</h2>
+        <form className="search-form" role="search" onSubmit={submit}>
+          <Icon name="search" />
+          <input
+            type="search"
+            aria-label="검색어"
+            placeholder="모든 수업의 PDF에서 검색"
+            maxLength={100}
+            value={input}
+            onChange={(event) => event.target.value ? setInput(event.target.value) : clear()}
+            onKeyDown={(event) => { if (event.key === 'Escape') clear() }}
+          />
+          <button type="submit" disabled={state === 'loading'}>검색</button>
+        </form>
+      </div>
+      {state !== 'idle' && <div className="result-heading"><strong>검색 결과 {state === 'ready' && `${results.length}건`}</strong><button type="button" onClick={clear}><Icon name="close" />결과 닫기</button></div>}
       {emptyQuery && <p role="alert">검색어를 입력하세요.</p>}
       {state === 'loading' && <p role="status">검색 중...</p>}
       {state === 'error' && (

@@ -1,4 +1,5 @@
-﻿import { useRef, useState } from 'react'
+import { Icon } from './StudyArt'
+import { useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useDialogFocus } from '../hooks/useDialogFocus'
 import type { DialogReturnFocusRef } from '../hooks/useDialogFocus'
@@ -36,10 +37,10 @@ export default function UploadDialog({ subjectId, returnFocusRef, onClose, onUpl
     }
     busy.current = false; setPending(false)
   }
-  return <div className="subject-modal-backdrop"><section ref={dialogRef} className="subject-modal upload-modal" role="dialog" aria-modal="true" aria-labelledby="upload-title" tabIndex={-1}>
+  return <div className="subject-modal-backdrop" onClick={(event) => { if (event.target === event.currentTarget && !pending) onClose() }}><section ref={dialogRef} className="subject-modal upload-modal" role="dialog" aria-modal="true" aria-labelledby="upload-title" onKeyDown={(event) => { if (event.key === 'Escape' && !pending) onClose() }} tabIndex={-1}>
     <header className="subject-modal-header"><h2 id="upload-title">PDF 자료 추가</h2><button className="subject-modal-close" type="button" aria-label="팝업 닫기" disabled={pending} onClick={onClose}>×</button></header>
     <form onSubmit={submit}>
-      <div className="upload-drop" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); if (!pending) add(e.dataTransfer.files) }}><strong>PDF를 여기에 놓으세요</strong><p>또는 기기에서 파일을 선택하세요</p><button type="button" disabled={pending} onClick={() => inputRef.current?.click()}>파일 선택하기</button><input ref={inputRef} type="file" accept=".pdf,application/pdf" multiple hidden onChange={(e) => { if (e.target.files) add(e.target.files); e.target.value = '' }} /></div>
+      <div className="upload-drop" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); if (!pending) add(e.dataTransfer.files) }}><Icon name="upload" /><strong>PDF를 여기에 놓으세요</strong><p>또는 기기에서 파일을 선택하세요</p><button type="button" disabled={pending} onClick={() => inputRef.current?.click()}>파일 선택하기</button><input ref={inputRef} type="file" accept=".pdf,application/pdf" multiple hidden onChange={(e) => { if (e.target.files) add(e.target.files); e.target.value = '' }} /></div>
       {notice && <p role="alert">{notice}</p>}
       <ul className="upload-list">{items.map((item) => <li key={item.id}><span className="upload-name" title={item.file.name}>{item.file.name}</span><label>주차 <input aria-label={`${item.file.name} 주차`} inputMode="numeric" value={item.week} disabled={pending || item.status === 'success'} onChange={(e) => update(item.id, { week: e.target.value.replace(/[^0-9]/g, '') })} /></label><button type="button" aria-label={`${item.file.name} 제거`} disabled={pending} onClick={() => setItems((current) => current.filter((entry) => entry.id !== item.id))}>×</button><small role="status">{item.status === 'uploading' ? '업로드 중' : item.status === 'success' ? '완료' : item.status === 'error' ? item.error : ''}</small></li>)}</ul>
       <div className="subject-create-actions">{allUploaded ? <button type="button" onClick={onClose}>닫기</button> : <><button type="button" className="subject-create-cancel" disabled={pending} onClick={onClose}>닫기</button><button type="submit" disabled={pending || !items.some((item) => item.status !== 'success')}>{pending ? '업로드 중...' : '업로드'}</button></>}</div>
