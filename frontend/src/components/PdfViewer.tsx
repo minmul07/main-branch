@@ -1,3 +1,4 @@
+import PdfLoading from './PdfLoading'
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from 'react'
 import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
@@ -63,6 +64,7 @@ function PdfPage({ pdf, pageNumber, visible, scale, defaultSize, children }: { p
           display.width = canvas.width
           display.height = canvas.height
           display.getContext('2d')?.drawImage(canvas, 0, 0)
+          display.dataset.painted = 'true'
           return
         } catch {
           if (cancelled) return
@@ -422,6 +424,7 @@ export default function PdfViewer({ documentId, showNotes = false, initialPage }
         }
       }}
     >
+      {!pdf && !error && <PdfLoading />}
       {pdf && <div className="pdf-toolbar" role="group" aria-label="PDF 뷰어 도구">
         <div className="reading-progress" aria-hidden="true" style={{ transform: `scaleX(${pageNumber / pdf.numPages})` }} />
         <div className="pdf-toolbar-controls">
@@ -502,7 +505,7 @@ export default function PdfViewer({ documentId, showNotes = false, initialPage }
                       <PageNotes id={`${notesId}-page-${page}`} page={page} notes={pageNotes} api={notes} current={page === pageNumber} variant="margin" />
                     </div>}
                   </div>
-                }) : <p role="status">PDF를 불러오는 중...</p>}
+                }) : null}
             </div>
           </div>
           <PdfScrollbars area={scrollArea} content={scrollContent} />

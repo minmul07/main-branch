@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { getProcessing, ProcessingRequestError, retryProcessing } from '../processingApi'
 import type { DocumentProcessing } from '../processingApi'
 
-export const PROCESSING_POLL_MS = 2000
+export const PROCESSING_POLL_MS = 1000
 
 const ERROR_MESSAGES: Record<string, string> = {
   original_missing: '원본 파일을 찾을 수 없습니다.',
@@ -22,6 +22,7 @@ type Props = {
 
 function DocumentProcessingStatus({ documentId, filename, onCompleted }: Props) {
   const [processing, setProcessing] = useState<DocumentProcessing | null>(null)
+  const [finishing, setFinishing] = useState(false)
   const [loadError, setLoadError] = useState(false)
   const [gone, setGone] = useState(false)
   const [retrying, setRetrying] = useState(false)
@@ -45,6 +46,8 @@ function DocumentProcessingStatus({ documentId, filename, onCompleted }: Props) 
           timer = setTimeout(load, PROCESSING_POLL_MS)
         } else if (next.status === 'completed' && sawRunning.current) {
           sawRunning.current = false
+          setFinishing(true)
+          timer = setTimeout(() => setFinishing(false), 850)
           completed.current?.()
         }
       } catch (error) {
@@ -83,7 +86,7 @@ function DocumentProcessingStatus({ documentId, filename, onCompleted }: Props) 
       </div>
     )
   }
-  if (processing === null || processing.status === 'completed') return null
+  if (processing === null || (processing.status === 'completed' && !finishing)) return null
   if (processing.status === 'failed') {
     const reason = ERROR_MESSAGES[processing.error_code ?? ''] ?? '알 수 없는 오류가 발생했습니다.'
     return (
@@ -96,10 +99,15 @@ function DocumentProcessingStatus({ documentId, filename, onCompleted }: Props) 
       </div>
     )
   }
+  const progress = processing.ocr_progress
+  const fraction = finishing ? 1 : progress ? progress.completed / progress.total : 0
+  const label = processing.status === 'pending' ? '처리 대기 중'
+    : progress ? `OCR ${progress.completed}/${progress.total}` : '처리 중'
   return (
-    <p className="processing-status" role="status">
-      {processing.status === 'pending' ? '처리 대기 중' : '텍스트 추출·OCR 처리 중...'}
-    </p>
+    <div className={`processing-overlay${finishing ? ' is-done' : ''}${!fraction ? ' is-waiting' : ''}`}>
+      <span aria-hidden="true" className="processing-fill" style={{ transform: `scaleX(${fraction})` }} />
+      {!finishing && <span className="processing-label" role="status" aria-atomic="true">{label}</span>}
+    </div>
   )
 }
 

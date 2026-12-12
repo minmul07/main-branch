@@ -1,3 +1,4 @@
+import PdfLoading from './PdfLoading'
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { listDocuments } from '../documentsApi'
 import { Brand, Icon, StudyArt } from './StudyArt'
@@ -182,7 +183,7 @@ function SubjectDocumentsPage({
             <button ref={collapseRef} className="sidebar-toggle" type="button" aria-label="자료 목록 접기" title="자료 목록 접기" aria-controls="document-sidebar" aria-expanded={!collapsed} onClick={toggleSidebar}><SidebarIcon /></button>
           </div>
           <button ref={addRef} className="document-add" type="button" aria-label="자료 추가" onClick={() => setUploading(true)}><Icon name="plus" />PDF 자료 추가</button>
-          {state === 'loading' && <p role="status">자료를 불러오는 중…</p>}
+          {state === 'loading' && <p role="status"><span className="busy-ring" /> 자료를 불러오는 중…</p>}
           {state === 'error' && <div role="alert">자료를 불러오지 못했습니다. <button type="button" onClick={() => { setState('loading'); setAttempt((n) => n + 1) }}>다시 시도</button></div>}
           {state === 'ready' && documents.length === 0 && <p>등록된 자료가 없습니다.</p>}
           <ul className="document-list" aria-label={`${subject.name} 자료 목록`}>
@@ -220,7 +221,7 @@ function SubjectDocumentsPage({
         <section inert={modalDrawer} className="document-details" aria-labelledby={selectedDocument ? "document-details-title" : undefined} aria-label={selectedDocument ? undefined : "자료 본문"}>
           {selectedDocument ? (
             <div className="document-viewer-box">
-              <Suspense fallback={<p className="document-placeholder" role="status">PDF 뷰어를 불러오는 중...</p>}>
+              <Suspense fallback={<PdfLoading />}>
                 <PdfViewer
                   key={`${selectedDocument.id}-${target?.nonce ?? 0}`}
                   documentId={selectedDocument.id}

@@ -103,3 +103,22 @@ test('load failure offers a re-check; deleted documents render nothing', async (
   await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
   await waitFor(() => expect(container.textContent).toBe(''))
 })
+
+test('fills the row by OCR page count, finishes and fades out', async () => {
+  vi.useFakeTimers()
+  const response = job('processing')
+  const data = await response.json()
+  vi.stubGlobal('fetch', vi.fn()
+    .mockResolvedValueOnce({ ...response, json: async () => ({ ...data, ocr_progress: { completed: 2, total: 8 } }) })
+    .mockResolvedValueOnce(job('completed')))
+  const { container } = render(<DocumentProcessingStatus documentId={5} filename="scan.pdf" />)
+  await act(async () => {})
+  expect(screen.getByRole('status').textContent).toBe('OCR 2/8')
+  const fill = container.querySelector<HTMLElement>('.processing-fill')!
+  expect(fill.style.transform).toBe('scaleX(0.25)')
+  await act(async () => { await vi.advanceTimersByTimeAsync(PROCESSING_POLL_MS) })
+  expect(fill.style.transform).toBe('scaleX(1)')
+  expect(screen.queryByRole('status')).toBeNull()
+  await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
+  expect(container.childElementCount).toBe(0)
+})
