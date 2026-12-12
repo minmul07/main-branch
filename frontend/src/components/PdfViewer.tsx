@@ -143,9 +143,13 @@ type ViewerProps = {
   // Shows page notes: in the right margin beside each page on wide screens, in a bottom sheet on narrow ones.
   showNotes?: boolean
   initialPage?: number
+  initialNotesOpen?: boolean
+  onReadingChange?: (page: number, notesOpen: boolean) => void
 }
 
-export default function PdfViewer({ documentId, showNotes = false, initialPage }: ViewerProps) {
+export default function PdfViewer({
+  documentId, showNotes = false, initialPage, initialNotesOpen = initialPage !== undefined, onReadingChange,
+}: ViewerProps) {
   const [focused, setFocused] = useState(false)
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null)
   const [pageNumber, setPageNumber] = useState(1)
@@ -155,7 +159,7 @@ export default function PdfViewer({ documentId, showNotes = false, initialPage }
   const [scrollArea, setScrollArea] = useState<HTMLDivElement | null>(null)
   const [scrollContent, setScrollContent] = useState<HTMLDivElement | null>(null)
   const [pageInput, setPageInput] = useState('1')
-  const [memoOpen, setMemoOpen] = useState(showNotes && initialPage !== undefined)
+  const [memoOpen, setMemoOpen] = useState(showNotes && initialNotesOpen)
   // The margin stays mounted while it animates out, then the layout changes.
   const [memoLeaving, setMemoLeaving] = useState(false)
   const [manualScale, setManualScale] = useState(1)
@@ -314,6 +318,7 @@ export default function PdfViewer({ documentId, showNotes = false, initialPage }
   // A page badge opens the notes for that page: scroll to it once the new layout is rendered.
   const runNotesRequest = useEffectEvent((page: number) => {
     goToPage(page)
+    if (!memoOpen) return
     // The sheet keeps one notes group across pages, so the focused element survives the page change.
     document.getElementById(compact ? `${notesId}-sheet-group` : `${notesId}-page-${page}`)?.focus({ preventScroll: true })
   })
@@ -399,6 +404,14 @@ export default function PdfViewer({ documentId, showNotes = false, initialPage }
       if (document.activeElement !== pageInputRef.current) setPageInput(String(number))
     }
   }
+
+  // 첫 페이지 배치와 요청한 페이지 이동이 끝난 뒤에만 방문 기록을 갱신한다.
+  const reportReading = useEffectEvent(() => onReadingChange?.(pageNumber, memoOpen))
+  useEffect(() => {
+    if (!sizeKnown) return
+    const frame = requestAnimationFrame(() => reportReading())
+    return () => cancelAnimationFrame(frame)
+  }, [sizeKnown, pageNumber, memoOpen])
 
   const measurePages = useEffectEvent(updateCurrentPage)
   useLayoutEffect(() => {

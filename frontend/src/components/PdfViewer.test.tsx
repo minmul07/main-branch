@@ -461,6 +461,17 @@ test('opens the notes at the requested initial page', async () => {
   await waitFor(() => expect(document.activeElement).toBe(group))
 })
 
+test('restores a reading position independently of notes and reports subsequent changes', async () => {
+  const onReadingChange = vi.fn()
+  render(<PdfViewer documentId={7} showNotes initialPage={2} initialNotesOpen={false} onReadingChange={onReadingChange} />)
+  await waitFor(() => expect(onReadingChange).toHaveBeenCalledWith(2, false))
+  expect(onReadingChange).not.toHaveBeenCalledWith(1, false)
+  fireEvent.click(screen.getByRole('button', { name: '이전' }))
+  await waitFor(() => expect(onReadingChange).toHaveBeenLastCalledWith(1, false))
+  fireEvent.click(screen.getByRole('button', { name: '메모' }))
+  await waitFor(() => expect(onReadingChange).toHaveBeenLastCalledWith(1, true))
+})
+
 test('goes to the initial page even when notes are hidden', async () => {
   render(<PdfViewer documentId={7} initialPage={2} />)
   await screen.findByText('/ 2')
