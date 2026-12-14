@@ -65,7 +65,7 @@ input:focus, textarea:focus { border-color: var(--accent); outline: none; box-sh
 .search-toolbar { margin-top: 24px; }
 .search-form { display: flex; align-items: center; gap: 10px; width: 100%; border: 1px solid var(--line); padding: 6px 6px 6px 17px; background: white; border-radius: 13px; box-shadow: 0 3px 12px #36587613; }
 .search-form:focus-within { outline: 2px solid var(--accent); }
-.search-form .icon { color: var(--muted); width: 22px; height: 22px; }
+.search-form .icon { width: 22px; height: 22px; }
 .search-form input::-webkit-search-cancel-button { display: none; }
 .search-form button[type=button] { padding: 0; width: 40px; min-height: 40px; }
 .search-form input { flex: 1; min-width: 0; padding: 0; border: 0; box-shadow: none; }

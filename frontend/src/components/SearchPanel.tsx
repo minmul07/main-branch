@@ -212,7 +212,6 @@ export default function SearchPanel({ initialQuery = '', restored, onBack, onSea
     <section className="search-panel" aria-label="자료 검색">
       <div className="search-toolbar">
         <form className="search-form" role="search" onSubmit={submit}>
-          <Icon name="search" />
           <input
             type="search"
             aria-label="검색어"
@@ -222,10 +221,12 @@ export default function SearchPanel({ initialQuery = '', restored, onBack, onSea
             onChange={(event) => setInput(event.target.value)}
             onKeyDown={(event) => { if (event.key === 'Escape') clear() }}
           />
-          <button type="submit" disabled={state === 'loading' && !response}>검색</button>
           {(input || state !== 'idle' || emptyQuery) && (
             <button type="button" aria-label="검색 초기화" onClick={clear}><Icon name="close" /></button>
           )}
+          <button type="submit" aria-label="검색" disabled={state === 'loading' && !response}>
+            <Icon name="search" />
+          </button>
         </form>
         {onBack && (
           <button type="button" className="search-back" onClick={onBack}>
