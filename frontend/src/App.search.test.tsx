@@ -99,6 +99,15 @@ test('back and forward traverse the list and each PDF without inserting page or 
   expect(screen.getByTestId('viewer').textContent).toBe('PDF 5 page -')
 })
 
+test('home shows the search bar without a banner above the subject list', async () => {
+  render(<App />)
+  const panel = await screen.findByRole('region', { name: '자료 검색' })
+  expect(panel.contains(screen.getByRole('search'))).toBe(true)
+  expect(panel.querySelector('h2, .study-art')).toBeNull()
+  expect(screen.queryByRole('button', { name: '내 수업 목록으로 돌아가기' })).toBeNull()
+  expect(screen.getByRole('list', { name: '과목 목록' })).toBeTruthy()
+})
+
 test('a search link replaces the library and provides a return button', async () => {
   window.history.replaceState({}, '', '/search?q=linked')
   render(<App />)

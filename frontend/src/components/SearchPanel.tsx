@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { Icon, StudyArt } from './StudyArt'
+import { Icon } from './StudyArt'
 import { searchPages } from '../searchApi'
 import type { SearchResponse, SearchResult } from '../types'
 
@@ -210,8 +210,7 @@ export default function SearchPanel({ initialQuery = '', restored, onBack, onSea
 
   return (
     <section className="search-panel" aria-label="자료 검색">
-      <div className={onBack ? 'search-toolbar' : 'search-banner'}>
-        {!onBack && <><StudyArt /><h2>강의자료 검색</h2></>}
+      <div className="search-toolbar">
         <form className="search-form" role="search" onSubmit={submit}>
           <Icon name="search" />
           <input

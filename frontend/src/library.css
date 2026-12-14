@@ -61,18 +61,8 @@ input:focus, textarea:focus { border-color: var(--accent); outline: none; box-sh
 .library-header, .result-heading { justify-content: space-between; }
 .library-header > span:last-child { gap: 6px; color: var(--muted); font-size: 14px; }
 .library-header .icon { width: 16px; }
-.search-banner {
-  position: relative;
-  isolation: isolate;
-  overflow: hidden;
-  margin: 28px 0 0;
-  padding: 36px 40px 42px;
-  border-radius: 22px;
-  background: linear-gradient(110deg,#e9f1f7 20%,#dceaf5 85%,#d9e9f3);
-}
-.search-banner h2 { margin-bottom: 16px; font-size: 23px; letter-spacing: -.045em; }
-.search-banner .study-art { position: absolute; z-index: -1; width: min(34%, 320px); right: 4%; top: 50%; transform: translateY(-50%); }
-.search-form { display: flex; align-items: center; gap: 10px; width: 64%; padding: 6px 6px 6px 17px; background: white; border-radius: 13px; box-shadow: 0 3px 12px #36587613; }
+.search-toolbar { margin-top: 24px; }
+.search-form { display: flex; align-items: center; gap: 10px; width: 100%; border: 1px solid var(--line); padding: 6px 6px 6px 17px; background: white; border-radius: 13px; box-shadow: 0 3px 12px #36587613; }
 .search-form:focus-within { outline: 2px solid var(--accent); }
 .search-form .icon { color: var(--muted); width: 22px; height: 22px; }
 .search-form input { flex: 1; padding: 0; border: 0; box-shadow: none; }
@@ -101,8 +91,6 @@ input:focus, textarea:focus { border-color: var(--accent); outline: none; box-sh
 .search-document button:last-child { border-radius: 0 0 13px 13px; }
 .search-document button:focus-visible { outline-offset: -3px; }
 .search-document button:active:enabled { transform: none; }
-.search-toolbar { margin-top: 24px; }
-.search-toolbar .search-form { width: 100%; border: 1px solid var(--line); }
 .search-back { margin-top: 10px; color: var(--accent); font-size: 14px; padding: 8px 0; }
 .search-back .icon { width: 16px; transform: rotate(180deg); }
 .search-back + .result-heading { margin-top: 8px; }
@@ -217,10 +205,7 @@ mark { border-radius: 3px; background: #ffe59e; color: var(--ink); }
 .busy-ring { display: inline-block; width: 16px; height: 16px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: spin .85s linear infinite; }
 @media (max-width: 640px) {
   .notebooks:not(.notebooks-subject) { width: calc(100% - 32px); padding-top: 18px; }
-  .search-banner { padding: 22px 16px 18px; margin-top: 22px; border-radius: 16px; }
-  .search-banner h2 { font-size: 19px; }
-  .search-banner .study-art { width: 103px; right: 5px; top: 33px; }
-  .search-form { width: 100%; padding-left: 10px; gap: 6px; font-size: 14px; }
+  .search-form { padding-left: 10px; gap: 6px; font-size: 14px; }
   .search-form button { padding: 0 12px; }
   .result-heading button { padding: 0 4px; }
   .search-document header { padding: 12px; gap: 8px; }
