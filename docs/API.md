@@ -156,8 +156,8 @@ DB와 파일시스템은 단일 원자적 트랜잭션이 아니다. commit 이�
 | GET | `/search?q=...` | 검색어 `q`(1~100자, 앞뒤 공백 제거), 선택: `subject_id`(과목 범위), `offset`(0 이상, PDF 묶음 조회) 또는 `page`(1~2147483647, 기본 1), `limit`(1~50, 기본 50) | PDF·메모 통합 검색. 일치 항목이 없으면 `items: []`(200). `q`가 비었거나 공백뿐이거나 NUL 문자(`\x00`)가 들어 있거나 `subject_id`·`page`·`limit`이 범위를 벗어나면 422 |
 | GET | `/documents/{id}/notes` | 문서 ID | 구현됨. 자료의 모든 메모(페이지 번호, ID 순). 없는 자료 404, 잘못된 ID 422. 뷰어의 페이지 배지와 페이지 옆 메모 여백이 한 번에 불러올 때 사용 |
 | GET | `/documents/{id}/pages/{page}/notes` | 문서 ID, 페이지 번호 | 구현됨. 해당 페이지의 메모 목록(ID 순) |
-| POST | `/documents/{id}/pages/{page}/notes` | 문서 ID, 페이지 번호, 본문 `title`(선택), `content`(선택) | 구현됨. 201, 생성한 메모. `title`을 비우면 "{페이지}페이지 메모 {N}" 기본 이름(N은 그 페이지의 기존 메모 수 + 1에서 시작해, 같은 페이지에 같은 이름이 있으면 다음 번호) |
-| PATCH | `/notes/{id}` | Note ID, 수정할 `title`·`content` 중 보낼 것만 | 구현됨. 수정한 메모. 보내지 않은 칸은 유지 |
+| POST | `/documents/{id}/pages/{page}/notes` | 문서 ID, 페이지 번호, 본문 `content`(선택, 기본값 빈 문자열) | 구현됨. 201, 생성한 메모 |
+| PATCH | `/notes/{id}` | Note ID, `content`(필수) | 구현됨. 수정한 메모 |
 | DELETE | `/notes/{id}` | Note ID | 구현됨. 204, 응답 본문 없음 |
 
 문서 등록의 주차는 별도 Week ID 대신 `week_number`로 전달하는 제안이다. 독립적인 주차 생성·관리의 필요성은 데이터 모델과 함께 협의한다.
@@ -211,7 +211,7 @@ DB와 파일시스템은 단일 원자적 트랜잭션이 아니다. commit 이�
 
 `GET /documents/{id}/pages/{page}`는 페이지 메타데이터와 텍스트를 조회하는 계약이다. PDF.js는 원본 PDF를 `GET /documents/{id}/file`에서 읽는다.
 
-메모는 Page 모델이 생기기 전까지 `document_id`와 `page_number`로 연결한다. 메모 응답은 `id`, `document_id`, `page_number`, `title`, `content`, `created_at`, `updated_at`을 담고 시각은 UTC다. 없는 자료·페이지(`page_count` 초과)·메모는 404, 잘못된 ID·페이지 번호, 수정 시 빈 `title`, 너무 긴 입력은 422다. `page_count`를 모르는 자료는 페이지 범위를 확인하지 않는다.
+메모는 Page 모델이 생기기 전까지 `document_id`와 `page_number`로 연결한다. 메모 응답은 `id`, `document_id`, `page_number`, `content`, `created_at`, `updated_at`을 담고 시각은 UTC다. 없는 자료·페이지(`page_count` 초과)·메모는 404, 잘못된 ID·페이지 번호, 생성·수정 시 `title` 등 미지원 필드나 문자열이 아닌 본문은 422다. 본문에 별도 글자 수 제한은 없다. `page_count`를 모르는 자료는 페이지 범위를 확인하지 않는다.
 
 ## 구현 전 합의할 항목
 

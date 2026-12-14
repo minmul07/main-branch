@@ -181,7 +181,7 @@ uv run pytest
 - `PdfViewer.test.tsx`에서 메모 목차의 페이지 정렬과 이동, 재조회 방지, 집중 모드, Page Up·Down, 좁은 화면 전환 시 배율과 초안 유지를 확인합니다.
 - `PageNotes.test.tsx`에서 페이지를 바꾼 뒤 수정 내용을 복원하고 ⌘+Enter로 저장합니다. `SearchPanel.test.tsx`는 결과를 닫은 후 수신된 응답이 화면을 다시 열지 않는지 확인합니다.
 - 2026-12-12 Windows 내장 브라우저에서 19쪽 PDF로 검색 결과에서 17쪽 열기, 16·19쪽 직접 이동, 집중 모드, 확대·너비 맞춤, 자료 목록과 메모 전환을 확인했습니다. 320~1440px에서 하단 시트와 페이지 옆 메모, 서랍과 고정 목록 사이를 전환하고 페이지 번호와 초안을 확인했습니다.
-- 격리된 Docker 서버(프론트엔드 25147, 백엔드 28047)에서 임시 PDF를 열고 Ctrl+Enter로 메모 추가, 수정 중 닫기와 복원, 제목 저장, 목차 이동, 삭제 확인과 초점 복귀를 검증했습니다. 실물 터치 기기와 macOS는 확인하지 않았습니다.
+- 격리된 Docker 서버(프론트엔드 25147, 백엔드 28047)에서 임시 PDF를 열고 Ctrl+Enter로 메모 추가, 수정 중 닫기와 복원, 목차 이동, 삭제 확인과 초점 복귀를 검증했습니다. 실물 터치 기기와 macOS는 확인하지 않았습니다.
 
 ## #34 검증 기록 (2026-11-05)
 
@@ -331,3 +331,7 @@ docker compose run --rm --no-deps frontend npm run lint
 - Windows Docker Desktop(`docker compose up --build`): 컨테이너 안 `uv run --locked pytest -rs` 269개 통과(`real_ocr` 포함, 건너뜀 없음). 같은 한국어·영어 스캔 PDF를 브라우저에서 업로드해 `completed`, `page_kinds: ["image", "image"]`를 확인했다. `/data/app.db`의 `ocr_text`에서 2쪽과 1쪽 둘째 줄은 정확히 인식되었고, 1쪽 첫 줄은 일부 깨졌다(`tEH (Deadlock)`, `3주차 교착`).
 - Windows 호스트(Python 3.14.10): `uv run pytest` 267개 통과, `real_ocr` 2개 건너뜀(호스트에 `tesseract` 없음).
 - 미검증: Windows·macOS 호스트에서 `tesseract` 직접 실행, 실제 강의 스캔본의 인식 정확도, GitHub Actions 실행.
+
+## 페이지 메모 본문 전환 (#48)
+
+임시 DB에서 기존 제목과 본문을 넣고 `init_db`를 두 번 실행해 페이지별 본문과 제목 열 제거를 확인한다. 메모 API의 제목 거부(422), 10,001자 본문 생성·수정 후 전체 내용 조회, 작성·수정란의 길이 제한 제거, 화면에서 수정 초안 복원과 삭제 확인을 검사한다.

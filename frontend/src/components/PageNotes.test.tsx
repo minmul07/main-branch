@@ -8,8 +8,8 @@ import PageNotes from './PageNotes'
 const fetchMock = vi.fn<typeof fetch>()
 const documentUrl = `${API_BASE_URL}/documents/7/notes`
 const pageUrl = (page: number) => `${API_BASE_URL}/documents/7/pages/${page}/notes`
-const note = (id: number, page: number, title: string, content = ''): Note => ({
-  id, document_id: 7, page_number: page, title, content,
+const note = (id: number, page: number, content: string): Note => ({
+  id, document_id: 7, page_number: page, content,
   created_at: '2026-11-24T01:00:00Z', updated_at: '2026-11-24T01:00:00Z',
 })
 const button = (name: string) => screen.getByRole<HTMLButtonElement>('button', { name })
@@ -37,34 +37,35 @@ test('loads the document notes once and shows only the notes of its page', async
   fetchMock.mockResolvedValueOnce(Response.json([note(1, 1, '첫째'), note(2, 2, '둘째'), note(3, 1, '셋째')]))
   const { rerender } = render(<Harness />)
   expect(screen.getByRole('status').textContent).toContain('불러오는 중')
-  expect(await screen.findByRole('heading', { name: '첫째' })).toBeTruthy()
+  expect(await screen.findByText('첫째')).toBeTruthy()
   const list = screen.getByRole('list', { name: '1페이지 메모 목록' })
-  expect(within(list).getAllByRole('heading').map((heading) => heading.textContent)).toEqual(['첫째', '셋째'])
+  expect(within(list).getAllByText(/첫째|셋째/).map((heading) => heading.textContent)).toEqual(['첫째', '셋째'])
   rerender(<Harness page={2} />)
-  expect(screen.getByRole('heading', { name: '둘째' })).toBeTruthy()
-  expect(screen.queryByRole('heading', { name: '첫째' })).toBeNull()
+  expect(screen.getByText('둘째')).toBeTruthy()
+  expect(screen.queryByText('첫째')).toBeNull()
   expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([documentUrl])
 })
 
 test('retries a failed list and adds a note from the composer', async () => {
   fetchMock.mockResolvedValueOnce(new Response(null, { status: 500 }))
     .mockResolvedValueOnce(Response.json([]))
-    .mockResolvedValueOnce(Response.json(note(1, 1, '메모 1', '프로세스 정의'), { status: 201 }))
+    .mockResolvedValueOnce(Response.json(note(1, 1, '프로세스 정의'), { status: 201 }))
   render(<Harness />)
   expect((await screen.findByRole('alert')).textContent).toContain('메모를 불러오지 못했습니다.')
   click('다시 시도')
   await screen.findByText('이 페이지에는 메모가 없습니다.')
   expect(button('추가').disabled).toBe(true)
+  expect(draft().hasAttribute('maxlength')).toBe(false)
   fireEvent.change(draft(), { target: { value: '  프로세스 정의  ' } })
   fireEvent.keyDown(draft(), { key: 'Enter', ctrlKey: true })
-  expect(await screen.findByRole('heading', { name: '메모 1' })).toBeTruthy()
+  expect(await screen.findByText('프로세스 정의')).toBeTruthy()
   expect(fetchMock.mock.calls[2]).toEqual([pageUrl(1), expect.objectContaining({ method: 'POST', body: JSON.stringify({ content: '프로세스 정의' }) })])
   expect(draft().value).toBe('')
 })
 
 test('waits for a pending create before reloading and prevents repeat submission', async () => {
   const pending = deferredResponse()
-  const created = note(1, 1, '메모 1', '내용')
+  const created = note(1, 1, '내용')
   fetchMock.mockResolvedValueOnce(Response.json([]))
     .mockReturnValueOnce(pending.promise)
     .mockResolvedValueOnce(Response.json([created]))
@@ -76,12 +77,12 @@ test('waits for a pending create before reloading and prevents repeat submission
   expect(fetchMock).toHaveBeenCalledTimes(2)
   expect(button('추가 중…').disabled).toBe(true)
   await act(async () => { pending.resolve(Response.json(created, { status: 201 })) })
-  expect(await screen.findByRole('heading', { name: '메모 1' })).toBeTruthy()
+  expect(await screen.findByText('내용')).toBeTruthy()
   expect(fetchMock).toHaveBeenCalledTimes(2)
 })
 
 test('refreshes the list after an uncertain create result before allowing another create', async () => {
-  const created = note(1, 1, '메모 1', '내용')
+  const created = note(1, 1, '내용')
   fetchMock.mockResolvedValueOnce(Response.json([]))
     .mockRejectedValueOnce(new Error('connection lost'))
     .mockResolvedValueOnce(Response.json([created]))
@@ -93,7 +94,7 @@ test('refreshes the list after an uncertain create result before allowing anothe
   expect(draft().value).toBe('내용')
   expect(button('추가').disabled).toBe(true)
   click('목록 다시 확인')
-  expect(await screen.findByRole('heading', { name: '메모 1' })).toBeTruthy()
+  expect(await screen.findByText('내용')).toBeTruthy()
   expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([documentUrl, pageUrl(1), documentUrl])
   expect(fetchMock.mock.calls.filter(([, options]) => options?.method === 'POST')).toHaveLength(1)
 })
@@ -131,7 +132,7 @@ test('keeps open note edits while the list is checked again', async () => {
 })
 
 test('margin composer opens on demand, keeps its draft on Escape, and closes after adding', async () => {
-  const created = note(1, 1, '메모 1', '정리')
+  const created = note(1, 1, '정리')
   fetchMock.mockResolvedValueOnce(Response.json([]))
     .mockResolvedValueOnce(Response.json(created, { status: 201 }))
   render(<Harness variant="margin" />)
@@ -145,14 +146,14 @@ test('margin composer opens on demand, keeps its draft on Escape, and closes aft
   click('1페이지에 메모 추가')
   expect(draft().value).toBe('정리')
   click('추가')
-  expect(await screen.findByRole('heading', { name: '메모 1' })).toBeTruthy()
+  expect(await screen.findByText('정리')).toBeTruthy()
   expect(screen.queryByRole('textbox')).toBeNull()
   expect(document.activeElement).toBe(button('1페이지에 메모 추가'))
 })
 
-test('retains the edit draft on failure and saves the trimmed name and content on retry', async () => {
+test('retains the edit draft on failure and saves the content on retry', async () => {
   const existing = note(1, 1, '메모 1')
-  const updated = { ...existing, title: '개념 정리', content: '첫 줄\n둘째 줄' }
+  const updated = { ...existing, content: '첫 줄\n둘째 줄' }
   const pending = deferredResponse()
   fetchMock.mockResolvedValueOnce(Response.json([existing]))
     .mockReturnValueOnce(pending.promise)
@@ -161,51 +162,46 @@ test('retains the edit draft on failure and saves the trimmed name and content o
   await screen.findByText('메모 1')
   click('메모 1 메뉴')
   click('메모 1 수정')
-  const title = screen.getByRole<HTMLInputElement>('textbox', { name: '메모 제목' })
+  expect(screen.queryByLabelText('메모 제목')).toBeNull()
   const content = screen.getByRole<HTMLTextAreaElement>('textbox', { name: '메모 내용' })
+  expect(content.hasAttribute('maxlength')).toBe(false)
   expect(document.activeElement).toBe(content)
-  fireEvent.change(title, { target: { value: '  ' } })
-  click('저장')
-  expect(screen.getByRole('alert').textContent).toContain('메모 제목을 입력')
-  expect(fetchMock).toHaveBeenCalledTimes(1)
-  fireEvent.change(title, { target: { value: ' 개념 정리 ' } })
   fireEvent.change(content, { target: { value: updated.content } })
   click('저장')
   click('저장')
   expect(fetchMock).toHaveBeenCalledTimes(2)
   await act(async () => { pending.resolve(new Response(null, { status: 500 })) })
   expect(screen.getByRole('alert').textContent).toContain('메모를 저장하지 못했습니다.')
-  expect(title.value).toBe(' 개념 정리 ')
   expect(content.value).toBe(updated.content)
   click('저장')
-  expect(await screen.findByRole('heading', { name: updated.title })).toBeTruthy()
+  expect(await screen.findByText('첫 줄 둘째 줄')).toBeTruthy()
   expect(fetchMock.mock.calls[2]).toEqual([
     `${API_BASE_URL}/notes/1`,
-    expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ title: updated.title, content: updated.content }) }),
+    expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ content: updated.content }) }),
   ])
 })
 
 test('shows edit and delete in a ⋮ menu that closes on Escape or an outside click', async () => {
-  fetchMock.mockResolvedValueOnce(Response.json([note(1, 1, '1페이지 메모 1', '내용')]))
+  fetchMock.mockResolvedValueOnce(Response.json([note(1, 1, '내용')]))
   render(<Harness />)
-  await screen.findByText('1페이지 메모 1')
-  expect(screen.queryByRole('button', { name: '1페이지 메모 1 수정' })).toBeNull()
-  expect(screen.queryByRole('button', { name: '1페이지 메모 1 삭제' })).toBeNull()
+  await screen.findByText('내용')
+  expect(screen.queryByRole('button', { name: '내용 수정' })).toBeNull()
+  expect(screen.queryByRole('button', { name: '내용 삭제' })).toBeNull()
 
-  const toggle = button('1페이지 메모 1 메뉴')
+  const toggle = button('내용 메뉴')
   expect(toggle.getAttribute('aria-expanded')).toBe('false')
   fireEvent.click(toggle)
   expect(toggle.getAttribute('aria-expanded')).toBe('true')
-  expect(button('1페이지 메모 1 수정')).toBeTruthy()
-  expect(button('1페이지 메모 1 삭제')).toBeTruthy()
+  expect(button('내용 수정')).toBeTruthy()
+  expect(button('내용 삭제')).toBeTruthy()
 
-  fireEvent.keyDown(button('1페이지 메모 1 수정'), { key: 'Escape' })
-  expect(screen.queryByRole('button', { name: '1페이지 메모 1 수정' })).toBeNull()
+  fireEvent.keyDown(button('내용 수정'), { key: 'Escape' })
+  expect(screen.queryByRole('button', { name: '내용 수정' })).toBeNull()
   expect(document.activeElement).toBe(toggle)
 
   fireEvent.click(toggle)
   fireEvent.click(document.body)
-  expect(screen.queryByRole('button', { name: '1페이지 메모 1 삭제' })).toBeNull()
+  expect(screen.queryByRole('button', { name: '내용 삭제' })).toBeNull()
 })
 
 test('confirms note deletion, blocks duplicate requests, and allows retry in the dialog', async () => {
@@ -218,7 +214,7 @@ test('confirms note deletion, blocks duplicate requests, and allows retry in the
   click('메모 1 메뉴')
   click('메모 1 삭제')
   const dialog = screen.getByRole('dialog', { name: '메모 삭제' })
-  expect(within(dialog).getByText(/메모 1/)).toBeTruthy()
+  expect(within(dialog).getByText(/이 메모를 삭제/)).toBeTruthy()
   click('취소')
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(fetchMock).toHaveBeenCalledTimes(1)
@@ -241,7 +237,7 @@ test('confirms note deletion, blocks duplicate requests, and allows retry in the
 })
 
 test('retains an unsaved edit across sheet pages and saves it by keyboard', async () => {
-  const saved = note(1, 1, '복습', '그래프 순회')
+  const saved = note(1, 1, '그래프 순회')
   fetchMock.mockResolvedValueOnce(Response.json([note(1, 1, '복습')]))
     .mockResolvedValueOnce(Response.json(saved))
   const { rerender } = render(<Harness />)

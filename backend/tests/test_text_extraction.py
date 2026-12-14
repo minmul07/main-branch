@@ -347,7 +347,7 @@ def test_updates_null_page_count_and_preserves_other_documents_and_notes(
     with Session(engine) as session:
         other_pages = extract_document_pages(session, other_doc_id, upload_dir=upload_dir)
         session.add(
-            Note(document_id=other_doc_id, page_number=1, title="다른 자료 메모", content="유지")
+            Note(document_id=other_doc_id, page_number=1, content="유지")
         )
         session.commit()
         other_snapshot = [(p.id, p.text) for p in other_pages]
@@ -366,7 +366,7 @@ def test_updates_null_page_count_and_preserves_other_documents_and_notes(
             page_count=None,
         )
         create_page(session, document_id=target.id, page_number=3, text="Stale page")
-        session.add(Note(document_id=target.id, page_number=1, title="대상 메모", content="보존"))
+        session.add(Note(document_id=target.id, page_number=1, content="보존"))
         session.commit()
         target_id = target.id
 

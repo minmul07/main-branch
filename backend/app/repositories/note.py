@@ -9,27 +9,11 @@ def create_note(
     *,
     document_id: int,
     page_number: int,
-    title: str | None,
     content: str,
 ) -> Note:
-    clean_title = (title or "").strip()
-    if not clean_title:
-        titles = set(
-            session.scalars(
-                select(Note.title).where(
-                    Note.document_id == document_id, Note.page_number == page_number
-                )
-            )
-        )
-        # 메모를 지운 뒤에도 같은 페이지에서 기본 이름이 겹치지 않도록 다음 빈 번호를 쓴다.
-        number = len(titles) + 1
-        while f"{page_number}페이지 메모 {number}" in titles:
-            number += 1
-        clean_title = f"{page_number}페이지 메모 {number}"
     note = Note(
         document_id=document_id,
         page_number=page_number,
-        title=clean_title,
         content=content,
     )
     session.add(note)
@@ -62,13 +46,8 @@ def list_notes_by_document(session: Session, document_id: int) -> list[Note]:
     )
 
 
-def update_note(
-    session: Session, note: Note, *, title: str | None = None, content: str | None = None
-) -> Note:
-    if title is not None:
-        note.title = title.strip()
-    if content is not None:
-        note.content = content
+def update_note(session: Session, note: Note, *, content: str) -> Note:
+    note.content = content
     session.flush()
     return note
 

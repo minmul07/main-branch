@@ -388,11 +388,11 @@ def test_init_db_adds_jobs_to_old_schema_without_replacing_data(temp_database_en
         session.flush()
         document_id = document.id
         page_repository.create_page(session, document_id=document_id, page_number=1, text="기존 텍스트")
-        session.add(Note(document_id=document_id, page_number=1, title="기존 메모"))
+        session.add(Note(document_id=document_id, page_number=1, content="기존 메모"))
     init_db(engine)
     init_db(engine)
     with Session(engine) as session:
         assert session.get(DocumentProcessing, document_id).status == "pending"
         assert page_repository.get_page(session, document_id, 1).text == "기존 텍스트"
-        assert session.query(Note).one().title == "기존 메모"
+        assert session.query(Note).one().content == "기존 메모"
         assert session.get(Document, document_id).stored_name == "old.pdf"

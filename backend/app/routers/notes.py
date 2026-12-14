@@ -59,7 +59,6 @@ def create_note(
             db,
             document_id=document_id,
             page_number=page,
-            title=payload.title,
             content=payload.content,
         )
         db.commit()
@@ -78,7 +77,7 @@ def update_note(
     if note is None:
         raise HTTPException(status_code=404, detail="Note not found")
     try:
-        note_repository.update_note(db, note, title=payload.title, content=payload.content)
+        note_repository.update_note(db, note, content=payload.content)
         db.commit()
     except Exception:
         db.rollback()
