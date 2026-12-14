@@ -15,6 +15,16 @@ def init_db(target_engine: Engine = engine) -> None:
         page_columns = {column["name"] for column in inspect(connection).get_columns("pages")}
         if "ocr_text" not in page_columns:
             connection.execute(text("ALTER TABLE pages ADD COLUMN ocr_text TEXT"))
+        if "title" in {column["name"] for column in inspect(connection).get_columns("notes")}:
+            # 자동 번호를 제외한 제목은 본문 앞에 보존한다.
+            connection.execute(text("""
+                UPDATE notes
+                SET content = title || CASE WHEN content = '' THEN '' ELSE char(10) || content END
+                WHERE trim(title) != '' AND title != content
+                  AND (page_number IS NULL OR title NOT REGEXP
+                       ('^' || page_number || '페이지 메모 [1-9][0-9]*$'))
+            """))
+            connection.execute(text("ALTER TABLE notes DROP COLUMN title"))
         ensure_search_index(connection)
         documents_without_job = select(Document.id).where(
             ~select(DocumentProcessing.document_id)

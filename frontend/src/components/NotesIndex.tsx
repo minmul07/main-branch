@@ -36,7 +36,7 @@ export default function NotesIndex({ notes, current, onSelect }: Props) {
         <h3>메모가 있는 페이지</h3>
         {pages.map((page) => {
           const items = notes.byPage.get(page)!
-          const preview = (items[0].content || items[0].title).slice(0, 100)
+          const preview = items[0].content.slice(0, 100)
           return <button type="button" key={page} aria-label={`${page}페이지 ${preview} ${items.length}개`} aria-current={page === current ? 'page' : undefined}
             onClick={() => {
               if (menu.current) menu.current.open = false

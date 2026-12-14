@@ -26,8 +26,8 @@ vi.mock('pdfjs-dist', () => ({
 vi.mock('pdfjs-dist/build/pdf.worker.min.mjs?url', () => ({ default: 'worker' }))
 vi.mock('../notesApi', () => ({ listDocumentNotes }))
 
-const note = (id: number, page: number, title: string) => ({
-  id, document_id: 7, page_number: page, title, content: `${title} 내용`,
+const note = (id: number, page: number, content: string) => ({
+  id, document_id: 7, page_number: page, content: content + " 내용",
   created_at: '2026-11-24T01:00:00Z', updated_at: '2026-11-24T01:00:00Z',
 })
 
@@ -143,7 +143,7 @@ test('shows page notes in a margin beside each page without reloading the PDF', 
   expect(toggle.getAttribute('aria-pressed')).toBe('true')
   const first = screen.getByRole('group', { name: '1페이지 메모' })
   const second = screen.getByRole('group', { name: '2페이지 메모' })
-  expect(within(second).getByRole('heading', { name: '핵심 개념' })).toBeTruthy()
+  expect(within(second).getByText('핵심 개념 내용')).toBeTruthy()
   expect(first.classList.contains('is-current')).toBe(true)
   expect(screen.queryByRole('button', { name: '2페이지 메모 1개 보기' })).toBeNull()
 
@@ -236,7 +236,7 @@ test('uses a bottom sheet for the current page on a compact viewer', async () =>
     fireEvent.click(await screen.findByRole('button', { name: '2페이지 메모 1개 보기' }))
     expect(sheet.hasAttribute('inert')).toBe(false)
     expect(within(sheet).getByRole('heading', { name: '2페이지 메모' })).toBeTruthy()
-    expect(within(sheet).getByRole('heading', { name: '핵심 개념' })).toBeTruthy()
+    expect(within(sheet).getByText('핵심 개념 내용')).toBeTruthy()
     expect(document.querySelector('.pdf-page-margin')).toBeNull()
     const content = sheet.closest('.pdf-viewer-content') as HTMLElement
     expect(content.style.getPropertyValue('--memo-inset')).toBe('0px')

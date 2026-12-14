@@ -4,7 +4,6 @@ export type Note = {
   id: number
   document_id: number
   page_number: number | null
-  title: string
   content: string
   created_at: string
   updated_at: string

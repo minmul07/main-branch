@@ -21,7 +21,7 @@ export async function createNote(documentId: number, page: number, content = '')
   return response.json()
 }
 
-export async function updateNote(id: number, changes: { title: string; content: string }): Promise<Note> {
+export async function updateNote(id: number, changes: { content: string }): Promise<Note> {
   const response = await fetch(`${API_BASE_URL}/notes/${id}`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },

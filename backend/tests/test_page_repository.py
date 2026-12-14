@@ -229,7 +229,7 @@ def test_init_db_upgrades_existing_database_without_pages(tmp_path: Path) -> Non
         with Session(engine) as session:
             subject = create_subject(session, "자료구조")
             document = add_document(session, subject.id)
-            session.add(Note(document_id=document.id, page_number=1, title="메모 1"))
+            session.add(Note(document_id=document.id, page_number=1, content="메모 1"))
             session.commit()
             document_id = document.id
 

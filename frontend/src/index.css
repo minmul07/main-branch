@@ -149,14 +149,14 @@
   animation: rise .16s; transition: border-color .16s, box-shadow .16s;
 }
 .is-current .note-item { box-shadow: 0 3px 10px #203e550a, inset 3px 0 #d7a15f; border-color: #d6e1ea; }
-.note-item-header { display: flex; align-items: center; gap: 6px; justify-content: space-between; }
-.note-item-header h4, .note-item-body { overflow-wrap: anywhere; font-size: 14px; }
+.note-item-header { display: flex; align-items: flex-start; gap: 6px; justify-content: space-between; }
+.note-item-body { overflow-wrap: anywhere; font-size: 14px; }
 .note-item-menu { margin: -6px -6px -6px 0; }
 .note-item-body { color: #35495a; line-height: 1.75; white-space: pre-wrap; }
 .note-item-editor, .note-item-editor label { display: grid; gap: 6px; font-size: 14px; }
 .note-item-editor { gap: 12px; }
 .note-item-editor label { font-weight: 600; }
-.note-item-editor input, .page-notes textarea { width: 100%; font-size: 14px; font-weight: 400; }
+.page-notes textarea { width: 100%; font-size: 14px; font-weight: 400; }
 .page-notes textarea { line-height: 1.7; min-height: 70px; }
 .page-notes-composer { border-color: #aac5dd; }
 .page-notes-composer:focus-within { border-color: #688eb1; box-shadow: 0 3px 14px #325c7e15; }

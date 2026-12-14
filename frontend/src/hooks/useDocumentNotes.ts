@@ -5,7 +5,7 @@ import type { Note } from '../types'
 export type NotesState = 'loading' | 'ready' | 'error'
 export type NoteRequest = 'create' | 'save' | 'remove'
 
-export type NoteEdit = Pick<Note, 'title' | 'content'>
+export type NoteEdit = Pick<Note, 'content'>
 
 export type DocumentNotes = {
   edits: ReadonlyMap<number, NoteEdit>
@@ -23,7 +23,7 @@ export type DocumentNotes = {
   setDraft: (page: number, text: string) => void
   reload: () => void
   create: (page: number, content: string) => Promise<Note>
-  save: (note: Note, title: string, content: string) => Promise<void>
+  save: (note: Note, content: string) => Promise<void>
   remove: (note: Note) => Promise<void>
 }
 
@@ -109,8 +109,8 @@ export function useDocumentNotes(documentId: number, enabled = true): DocumentNo
       setNotes((items) => [...items, note])
       return note
     },
-    async save(note, title, content) {
-      const saved = await mutate(note.page_number ?? 0, 'save', () => updateNote(note.id, { title, content }))
+    async save(note, content) {
+      const saved = await mutate(note.page_number ?? 0, 'save', () => updateNote(note.id, { content }))
       setNotes((items) => items.map((item) => item.id === saved.id ? saved : item))
     },
     async remove(note) {

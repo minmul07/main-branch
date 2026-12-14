@@ -77,53 +77,38 @@ def test_create_note_then_listed(client: TestClient, temp_database_engine: Engin
     document_id = add_document(temp_database_engine)
 
     response = client.post(
-        notes_url(document_id, 2), json={"title": "핵심", "content": "프로세스 정의"}
+        notes_url(document_id, 2), json={"content": "프로세스 정의"}
     )
 
     assert response.status_code == 201
     body = response.json()
     assert body["document_id"] == document_id
     assert body["page_number"] == 2
-    assert body["title"] == "핵심"
+    assert "title" not in body
     assert body["content"] == "프로세스 정의"
     assert body["created_at"]
     assert client.get(notes_url(document_id, 2)).json() == [body]
 
 
-def test_create_note_default_title_increments(
-    client: TestClient, temp_database_engine: Engine
-) -> None:
+def test_migrate_titles(client: TestClient, temp_database_engine: Engine) -> None:
+    from sqlalchemy import inspect, text
+
+    from backend.app.init_db import init_db
+
     document_id = add_document(temp_database_engine)
-
-    first = client.post(notes_url(document_id, 1), json={"content": "a"}).json()
-    second = client.post(notes_url(document_id, 1), json={"title": "  ", "content": "b"}).json()
-    other_page = client.post(notes_url(document_id, 2), json={}).json()
-
-    assert first["title"] == "1페이지 메모 1"
-    assert second["title"] == "1페이지 메모 2"
-    assert other_page["title"] == "2페이지 메모 1"
-    assert other_page["content"] == ""
-
-
-def test_create_note_default_title_skips_existing_number(
-    client: TestClient, temp_database_engine: Engine
-) -> None:
-    document_id = add_document(temp_database_engine)
-    first = client.post(notes_url(document_id, 1), json={}).json()
-    client.post(notes_url(document_id, 1), json={})
-    assert client.delete(f"/notes/{first['id']}").status_code == 204
-
-    created = client.post(notes_url(document_id, 1), json={}).json()
-
-    assert created["title"] == "1페이지 메모 3"
-
-
-def test_create_note_strips_title(client: TestClient, temp_database_engine: Engine) -> None:
-    document_id = add_document(temp_database_engine)
-
-    response = client.post(notes_url(document_id, 1), json={"title": "  제목  "})
-
-    assert response.json()["title"] == "제목"
+    url = notes_url(document_id, 1)
+    for content in ["본문", "", "유지"]:
+        client.post(url, json={"content": content})
+    with temp_database_engine.begin() as connection:
+        connection.execute(text("ALTER TABLE notes ADD COLUMN title TEXT NOT NULL DEFAULT ''"))
+        connection.execute(text(
+            "UPDATE notes SET title = CASE content WHEN '본문' THEN '요점' "
+            "WHEN '' THEN '단독' ELSE '1페이지 메모 3' END"
+        ))
+    init_db(temp_database_engine)
+    init_db(temp_database_engine)
+    assert "title" not in {c["name"] for c in inspect(temp_database_engine).get_columns("notes")}
+    assert [n["content"] for n in client.get(url).json()] == ["요점\n본문", "단독", "유지"]
 
 
 def test_notes_are_separated_by_page_and_document(
@@ -193,36 +178,18 @@ def test_list_document_notes_invalid_id_returns_422(
     assert client.get(f"/documents/{document_id}/notes").status_code == 422
 
 
-def test_update_title_only_keeps_content(
+def test_update_content(
     client: TestClient, temp_database_engine: Engine
 ) -> None:
     document_id = add_document(temp_database_engine)
     created = client.post(
-        notes_url(document_id, 1), json={"title": "이전", "content": "내용"}
-    ).json()
-
-    response = client.patch(f"/notes/{created['id']}", json={"title": "  새 이름  "})
-
-    assert response.status_code == 200
-    body = response.json()
-    assert body["title"] == "새 이름"
-    assert body["content"] == "내용"
-    assert body["updated_at"] >= created["updated_at"]
-    assert client.get(notes_url(document_id, 1)).json() == [body]
-
-
-def test_update_content_only_keeps_title(
-    client: TestClient, temp_database_engine: Engine
-) -> None:
-    document_id = add_document(temp_database_engine)
-    created = client.post(
-        notes_url(document_id, 1), json={"title": "이름", "content": "이전"}
+        notes_url(document_id, 1), json={"content": "이전"}
     ).json()
 
     response = client.patch(f"/notes/{created['id']}", json={"content": "새 내용"})
 
     assert response.status_code == 200
-    assert response.json()["title"] == "이름"
+    assert "title" not in response.json()
     assert response.json()["content"] == "새 내용"
 
 
@@ -252,13 +219,13 @@ def test_notes_persist_across_sessions(
     client: TestClient, temp_database_engine: Engine
 ) -> None:
     document_id = add_document(temp_database_engine)
-    client.post(notes_url(document_id, 1), json={"title": "저장", "content": "유지"})
+    client.post(notes_url(document_id, 1), json={"content": "유지"})
 
     # 새 TestClient로 다시 요청해도 DB에 남아 있어야 한다.
     with TestClient(app) as other_client:
         notes = other_client.get(notes_url(document_id, 1)).json()
 
-    assert [(n["title"], n["content"]) for n in notes] == [("저장", "유지")]
+    assert [n["content"] for n in notes] == ["유지"]
 
 
 @mark.parametrize("method", ["get", "post"])
@@ -312,14 +279,14 @@ def test_invalid_page_number_returns_422(
 @mark.parametrize(
     "payload",
     [
-        {"title": 123},
+        {"title": "제목"},
         {"title": ["a"]},
         {"content": 123},
         {"content": None},
         {"title": "가" * 101},
         {"content": "가" * 10001},
     ],
-    ids=["title-int", "title-list", "content-int", "content-null", "title-long", "content-long"],
+    ids=["title-string", "title-list", "content-int", "content-null", "title-long", "content-long"],
 )
 def test_create_note_invalid_payload_returns_422(
     client: TestClient, temp_database_engine: Engine, payload: dict
@@ -349,7 +316,7 @@ def test_update_note_invalid_payload_returns_422(
 ) -> None:
     document_id = add_document(temp_database_engine)
     created = client.post(
-        notes_url(document_id, 1), json={"title": "원래", "content": "그대로"}
+        notes_url(document_id, 1), json={"content": "그대로"}
     ).json()
 
     response = client.patch(f"/notes/{created['id']}", json=payload)
@@ -360,7 +327,7 @@ def test_update_note_invalid_payload_returns_422(
 
 @mark.parametrize("method", ["patch", "delete"])
 def test_missing_note_returns_404(client: TestClient, method: str) -> None:
-    kwargs = {"json": {"title": "x"}} if method == "patch" else {}
+    kwargs = {"json": {"content": "x"}} if method == "patch" else {}
 
     response = getattr(client, method)("/notes/9999", **kwargs)
 
@@ -371,7 +338,7 @@ def test_missing_note_returns_404(client: TestClient, method: str) -> None:
 @mark.parametrize("method", ["patch", "delete"])
 def test_invalid_note_id_returns_422(client: TestClient, method: str) -> None:
     for note_id in ["0", "-1", "abc"]:
-        kwargs = {"json": {"title": "x"}} if method == "patch" else {}
+        kwargs = {"json": {"content": "x"}} if method == "patch" else {}
 
         assert getattr(client, method)(f"/notes/{note_id}", **kwargs).status_code == 422
 

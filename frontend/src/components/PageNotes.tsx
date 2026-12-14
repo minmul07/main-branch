@@ -121,7 +121,7 @@ export default function PageNotes({ id, page, notes, api, current, variant }: Pr
               busy={busy}
               edit={api.edits.get(note.id)}
               onEdit={(edit) => api.setEdit(note.id, edit)}
-              onSave={(title, content) => api.save(note, title, content)}
+              onSave={(content) => api.save(note, content)}
               onDelete={(trigger) => {
                 deleteFocus.current = trigger
                 setDeleteError('')
@@ -172,7 +172,7 @@ export default function PageNotes({ id, page, notes, api, current, variant }: Pr
       {deleting && createPortal(
         <ConfirmPopup
           title="메모 삭제"
-          message={`“${deleting.title}” 메모를 삭제하시겠습니까? 되돌릴 수 없습니다.`}
+          message={`이 메모를 삭제하시겠습니까? 되돌릴 수 없습니다.`}
           confirmLabel="삭제 확인"
           onClose={() => setDeleting(null)}
           onConfirm={confirmDelete}
