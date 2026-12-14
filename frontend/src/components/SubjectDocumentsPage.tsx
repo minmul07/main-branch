@@ -88,11 +88,15 @@ function SubjectDocumentsPage({
       toggledRef.current = false
     }
   }, [collapsed])
+  const prepareResize = useRef<(() => void) | null>(null)
   function toggleSidebar() {
     toggledRef.current = true
     setOpenMenuId(null)
     if (compact) setDrawerOpen(!drawerOpen)
-    else setDesktopCollapsed(!desktopCollapsed)
+    else {
+      prepareResize.current?.()
+      setDesktopCollapsed(!desktopCollapsed)
+    }
   }
   useEffect(() => {
     let current = true
@@ -110,6 +114,7 @@ function SubjectDocumentsPage({
     if (!alive.current || version !== listVersion.current) return
     setDocuments(items); setState('ready')
   }
+  const listButton = collapsed && <button ref={expandRef} className="sidebar-show" type="button" aria-label="자료 목록 펼치기" aria-controls="document-sidebar" aria-expanded={false} onClick={toggleSidebar}><SidebarIcon />자료 목록</button>
   const selectedDocument = documents.find((document) => document.id === selectedDocumentId)
   useEffect(() => {
     // 삭제한 자료의 과거 방문 기록도 새 기록을 만들지 않고 목록으로 정정한다.
@@ -187,7 +192,7 @@ function SubjectDocumentsPage({
             </div>
           </div>
         </>}
-        {collapsed && <button ref={expandRef} className="sidebar-show" type="button" aria-label="자료 목록 펼치기" aria-controls="document-sidebar" aria-expanded={false} onClick={toggleSidebar}><SidebarIcon />자료 목록</button>}
+        {!selectedDocument && listButton}
       </header>
 
       {uploading && <UploadDialog subjectId={subject.id} returnFocusRef={addRef} onClose={() => setUploading(false)} onUploaded={() => setAttempt((n) => n + 1)} />}
@@ -249,9 +254,11 @@ function SubjectDocumentsPage({
         <section inert={modalDrawer} className="document-details" aria-labelledby={selectedDocument ? "document-details-title" : undefined} aria-label={selectedDocument ? undefined : "자료 본문"}>
           {selectedDocument ? (
             <div className="document-viewer-box">
-              <Suspense fallback={<PdfLoading />}>
+              <Suspense fallback={<>{listButton}<PdfLoading /></>}>
                 <PdfViewer
                   key={selectedDocument.id}
+                  listButton={listButton}
+                  prepareResize={prepareResize}
                   documentId={selectedDocument.id}
                   showNotes
                   initialPage={initialPage}

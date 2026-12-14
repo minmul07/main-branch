@@ -141,6 +141,8 @@ function PdfPage({ pdf, pageNumber, visible, scale, defaultSize, children }: { p
 type ViewerProps = {
   documentId: number
   // Shows page notes: in the right margin beside each page on wide screens, in a bottom sheet on narrow ones.
+  listButton?: ReactNode
+  prepareResize?: React.RefObject<(() => void) | null>
   showNotes?: boolean
   initialPage?: number
   initialNotesOpen?: boolean
@@ -148,7 +150,7 @@ type ViewerProps = {
 }
 
 export default function PdfViewer({
-  documentId, showNotes = false, initialPage, initialNotesOpen = initialPage !== undefined, onReadingChange,
+  documentId, listButton, prepareResize, showNotes = false, initialPage, initialNotesOpen = initialPage !== undefined, onReadingChange,
 }: ViewerProps) {
   const [focused, setFocused] = useState(false)
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null)
@@ -283,7 +285,14 @@ export default function PdfViewer({
     setAreaSize(size)
   })
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    if (!prepareResize) return
+    prepareResize.current = rememberPageBoxes
+    return () => { prepareResize.current = null }
+  })
+
+  const listCollapsed = Boolean(listButton)
+  useLayoutEffect(() => {
     if (!scrollArea) return
     const measure = () => measureScrollArea(scrollArea)
     measure()
@@ -294,7 +303,7 @@ export default function PdfViewer({
       observer?.disconnect()
       window.removeEventListener('resize', measure)
     }
-  }, [scrollArea])
+  }, [scrollArea, listCollapsed])
 
   useLayoutEffect(() => {
     scaleRef.current = scale
@@ -494,9 +503,11 @@ export default function PdfViewer({
         }
       }}
     >
+      {!pdf && listButton}
       {!pdf && !error && <PdfLoading />}
       {pdf && <div className="pdf-toolbar" role="group" aria-label="PDF 뷰어 도구">
         <div className="reading-progress" aria-hidden="true" style={{ transform: `scaleX(${pageNumber / pdf.numPages})` }} />
+        <div className="reader-list">{!focused && listButton}</div>
         <div className="pdf-toolbar-controls">
           <div>
             <button type="button" aria-label="이전" title="이전 페이지" disabled={pageNumber <= 1} onClick={() => goToPage(pageNumber - 1)}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m6 15 6-6 6 6" /></svg></button>
