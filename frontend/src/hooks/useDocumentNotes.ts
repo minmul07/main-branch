@@ -5,7 +5,11 @@ import type { Note } from '../types'
 export type NotesState = 'loading' | 'ready' | 'error'
 export type NoteRequest = 'create' | 'save' | 'remove'
 
+export type NoteEdit = Pick<Note, 'title' | 'content'>
+
 export type DocumentNotes = {
+  edits: ReadonlyMap<number, NoteEdit>
+  setEdit: (id: number, draft: NoteEdit | null) => void
   state: NotesState
   // True once a list has been received; the last list stays visible while it is reloaded.
   loaded: boolean
@@ -32,6 +36,7 @@ export function useDocumentNotes(documentId: number, enabled = true): DocumentNo
   const pending = useRef(new Map<number, NoteRequest>())
   const [busyPages, setBusyPages] = useState<ReadonlyMap<number, NoteRequest>>(() => new Map())
   const [uncertainPages, setUncertainPages] = useState<ReadonlySet<number>>(() => new Set())
+  const [edits, setEdits] = useState<ReadonlyMap<number, NoteEdit>>(() => new Map())
   const [drafts, setDrafts] = useState<ReadonlyMap<number, string>>(() => new Map())
   const writing = busyPages.size > 0
 
@@ -78,6 +83,15 @@ export function useDocumentNotes(documentId: number, enabled = true): DocumentNo
     byPage,
     busyPages,
     uncertainPages,
+    edits,
+    setEdit(id, draft) {
+      setEdits((items) => {
+        const next = new Map(items)
+        if (draft) next.set(id, draft)
+        else next.delete(id)
+        return next
+      })
+    },
     drafts,
     setDraft(page, text) {
       setDrafts((items) => new Map(items).set(page, text))

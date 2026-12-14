@@ -1,18 +1,22 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { FocusEvent, FormEvent, KeyboardEvent } from 'react'
+import { Icon } from './StudyArt'
+import type { NoteEdit } from '../hooks/useDocumentNotes'
 import type { Note } from '../types'
 
 type Props = {
   note: Note
   busy: boolean
+  edit?: NoteEdit
+  onEdit: (draft: NoteEdit | null) => void
   onSave: (title: string, content: string) => Promise<void>
   onDelete: (trigger: HTMLButtonElement) => void
 }
 
-export default function NoteItem({ note, busy, onSave, onDelete }: Props) {
-  const [editing, setEditing] = useState(false)
-  const [title, setTitle] = useState(note.title)
-  const [content, setContent] = useState(note.content)
+export default function NoteItem({ note, busy, edit, onEdit, onSave, onDelete }: Props) {
+  const editing = Boolean(edit)
+  const { title, content } = edit ?? note
+  const focusEdit = useRef(false)
   const [error, setError] = useState('')
   const [menuOpen, setMenuOpen] = useState(false)
   const titleInput = useRef<HTMLInputElement>(null)
@@ -22,7 +26,8 @@ export default function NoteItem({ note, busy, onSave, onDelete }: Props) {
   const restoreFocus = useRef(false)
 
   useLayoutEffect(() => {
-    if (editing) contentInput.current?.focus()
+    if (editing && focusEdit.current) contentInput.current?.focus()
+    focusEdit.current = false
   }, [editing])
 
   useLayoutEffect(() => {
@@ -55,15 +60,14 @@ export default function NoteItem({ note, busy, onSave, onDelete }: Props) {
 
   function startEdit() {
     setMenuOpen(false)
-    setTitle(note.title)
-    setContent(note.content)
     setError('')
-    setEditing(true)
+    focusEdit.current = true
+    onEdit({ title: note.title, content: note.content })
   }
 
   function finishEdit() {
     restoreFocus.current = true
-    setEditing(false)
+    onEdit(null)
   }
 
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -87,13 +91,19 @@ export default function NoteItem({ note, busy, onSave, onDelete }: Props) {
   return (
     <li className="note-item">
       {editing ? (
-        <form className="note-item-editor" onSubmit={save}>
-          <label>제목<input ref={titleInput} aria-label="메모 제목" value={title} maxLength={100} disabled={busy} onChange={(event) => setTitle(event.target.value)} /></label>
-          <label>내용<textarea ref={contentInput} aria-label="메모 내용" value={content} maxLength={10000} rows={4} disabled={busy} onChange={(event) => setContent(event.target.value)} /></label>
+        <form className="note-item-editor" onSubmit={save} onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing || busy) return
+          if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+            event.preventDefault()
+            event.currentTarget.requestSubmit()
+          }
+        }}>
+          <label>제목<input ref={titleInput} aria-label="메모 제목" value={title} maxLength={100} disabled={busy} onChange={(event) => onEdit({ title: event.target.value, content })} /></label>
+          <label>내용<textarea ref={contentInput} aria-label="메모 내용" value={content} maxLength={10000} rows={4} disabled={busy} onChange={(event) => onEdit({ title, content: event.target.value })} /></label>
           {error && <p role="alert">{error}</p>}
           <div className="note-item-actions">
             <button type="button" disabled={busy} onClick={finishEdit}>취소</button>
-            <button type="submit" className="note-primary-action" disabled={busy}>저장</button>
+            <button type="submit" className="note-primary-action" aria-label="저장" disabled={busy}>{busy ? '저장 중…' : '저장'}</button>
           </div>
         </form>
       ) : (
@@ -110,10 +120,10 @@ export default function NoteItem({ note, busy, onSave, onDelete }: Props) {
                 aria-expanded={menuOpen}
                 disabled={busy}
                 onClick={() => setMenuOpen((open) => !open)}
-              >⋮</button>
+              ><Icon name="more" /></button>
               {menuOpen && <div className="note-item-menu-content">
-                <button type="button" aria-label={`${note.title} 수정`} onClick={startEdit}>수정</button>
-                <button type="button" className="danger" aria-label={`${note.title} 삭제`} onClick={() => { setMenuOpen(false); onDelete(menuButton.current!) }}>삭제</button>
+                <button type="button" aria-label={`${note.title} 수정`} onClick={startEdit}><Icon name="pen" />수정</button>
+                <button type="button" className="danger" aria-label={`${note.title} 삭제`} onClick={() => { setMenuOpen(false); onDelete(menuButton.current!) }}><Icon name="trash" />삭제</button>
               </div>}
             </div>
           </div>

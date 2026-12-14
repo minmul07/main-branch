@@ -26,7 +26,7 @@ from backend.app.models.document_processing import DocumentProcessing, Processin
 from backend.app.repositories import document as document_repository
 from backend.app.repositories import subject as subject_repository
 from backend.app.schemas.document import DocumentRead, IntegerString
-from backend.app.schemas.document_processing import DocumentProcessingRead
+from backend.app.schemas.document_processing import DocumentProcessingRead, OcrProgress
 from backend.app.services import documents as document_service
 from backend.app.services import deletion, document_processing
 
@@ -167,7 +167,13 @@ def get_document_processing(
     job = db.get(DocumentProcessing, document_id)
     if job is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Document not found.")
-    return DocumentProcessingRead.model_validate(job)
+    result = DocumentProcessingRead.model_validate(job)
+    if job.status == ProcessingStatus.PROCESSING:
+        document = get_document_or_404(db, document_id)
+        progress = document_processing.get_ocr_progress(document.stored_name)
+        if progress is not None:
+            result.ocr_progress = OcrProgress(completed=progress[0], total=progress[1])
+    return result
 
 
 @router.post(

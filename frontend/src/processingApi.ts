@@ -6,6 +6,7 @@ export type DocumentProcessing = {
   document_id: number
   status: ProcessingStatus
   error_code: string | null
+  ocr_progress?: { completed: number; total: number }
   page_kinds: string[] | null
 }
 

@@ -3,6 +3,7 @@
 import os
 import shutil
 import subprocess
+from collections.abc import Callable
 from io import BytesIO
 
 import pypdfium2
@@ -29,7 +30,9 @@ class OcrFailedError(OcrError):
     """페이지 렌더링이나 글자 인식 도중 실패한 경우."""
 
 
-def recognize_pages(source: BytesIO, page_numbers: list[int]) -> dict[int, str]:
+def recognize_pages(
+    source: BytesIO, page_numbers: list[int], *, on_progress: Callable[[int], None] | None = None
+) -> dict[int, str]:
     """1부터 시작하는 물리 페이지 번호별 OCR 텍스트를 반환한다.
 
     글자를 찾지 못한 페이지는 빈 문자열이다. 페이지가 없으면 Tesseract를 확인하지 않는다.
@@ -42,10 +45,12 @@ def recognize_pages(source: BytesIO, page_numbers: list[int]) -> dict[int, str]:
     except Exception as error:
         raise OcrFailedError("PDF could not be opened for OCR") from error
     try:
-        return {
-            page_number: _recognize_image(command, _render_page_png(pdf, page_number))
-            for page_number in page_numbers
-        }
+        texts = {}
+        for page_number in page_numbers:
+            texts[page_number] = _recognize_image(command, _render_page_png(pdf, page_number))
+            if on_progress:
+                on_progress(len(texts))
+        return texts
     finally:
         pdf.close()
 

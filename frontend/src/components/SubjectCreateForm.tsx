@@ -22,7 +22,7 @@ function SubjectCreateForm({ onClose, onCreateSubject, returnFocusRef }: Subject
     const trimmed = name.trim()
 
     if (trimmed === '') {
-      setError('과목 이름을 입력하시오.')
+      setError('과목 이름을 입력하세요.')
       return
     }
     if ([...trimmed].length > 100) {
@@ -58,6 +58,7 @@ function SubjectCreateForm({ onClose, onCreateSubject, returnFocusRef }: Subject
         role="dialog"
         aria-modal="true"
         aria-labelledby="subject-modal-title"
+        onKeyDown={(event) => { if (event.key === 'Escape' && !pending && !event.nativeEvent.isComposing) onClose() }}
         tabIndex={-1}
       >
         <header className="subject-modal-header">

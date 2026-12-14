@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, expect, test, vi } from 'vitest'
 import SearchPanel from './SearchPanel'
 import type { SearchResult } from '../types'
@@ -48,9 +48,45 @@ test('shows the searching state, then page results with location and context', a
   const items = list.querySelectorAll('li')
   expect(items).toHaveLength(2)
   expect(items[0].textContent).toContain('week1.pdf')
-  expect(items[0].textContent).toContain('자료구조 · 1주차 · 21페이지')
+  expect(items[0].textContent).toContain('자료구조 · 1주차')
+  expect(within(items[0]).getByText('21페이지')).toBeTruthy()
   expect(items[0].textContent).toContain('DOUBLY LINKED LISTS')
   expect(items[0].querySelector('mark')?.textContent).toBe('LINKED')
+})
+
+test('groups interleaved pages by PDF id, preserving rank even for identical filenames', async () => {
+  const other = { ...second, filename: first.filename }
+  const later = { ...first, page_id: 90, page_number: 5 }
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(ok([first, other, later])))
+  render(<SearchPanel onSelect={() => {}} />)
+  search('linked')
+  const groups = await screen.findAllByRole('listitem')
+  expect(groups).toHaveLength(2)
+  expect(screen.getByText('PDF 2개 · 3건')).toBeTruthy()
+  expect(within(groups[0]).getByText(first.filename)).toBeTruthy()
+  expect(within(groups[0]).getByText('2건')).toBeTruthy()
+  expect(within(groups[0]).getAllByText(/페이지$/).map(node => node.textContent)).toEqual(['21페이지', '5페이지'])
+  expect(within(groups[1]).getByText('3페이지')).toBeTruthy()
+  expect(screen.queryByText(/더 보기/)).toBeNull()
+})
+
+test('expands one PDF, focuses the next match and opens the exact page', async () => {
+  const pages = [1, 2, 3, 4, 5].map(n => ({ ...first, page_id: 100 + n, page_number: n }))
+  const others = pages.map(p => ({ ...second, page_id: p.page_id + 10, page_number: p.page_number }))
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(ok([...pages, ...others])))
+  const onSelect = vi.fn()
+  render(<SearchPanel onSelect={onSelect} />)
+  search('linked')
+  const more = await screen.findByRole('button', { name: '2건 더 보기 · week1.pdf' })
+  expect(screen.queryByText('4페이지')).toBeNull()
+  fireEvent.click(more)
+  expect(more.getAttribute('aria-expanded')).toBe('true')
+  expect(document.activeElement).toBe(screen.getByText('4페이지').closest('button'))
+  fireEvent.click(screen.getByText('5페이지'))
+  expect(onSelect).toHaveBeenCalledWith(pages[4])
+  fireEvent.click(screen.getByRole('button', { name: '접기 · week1.pdf' }))
+  expect(screen.queryByText('4페이지')).toBeNull()
+  expect(more.getAttribute('aria-expanded')).toBe('false')
 })
 
 test('sends special characters and Korean in the query safely', async () => {
@@ -119,4 +155,16 @@ test('blank search clears earlier results', async () => {
   search('  ')
   expect(screen.queryByRole('list')).toBeNull()
   expect(screen.getByRole('alert').textContent).toBe('검색어를 입력하세요.')
+})
+test('closing search ignores a response that arrives later', async () => {
+  let resolve!: (response: Response) => void
+  const pending = new Promise<Response>((complete) => { resolve = complete })
+  vi.stubGlobal('fetch', vi.fn().mockReturnValue(pending))
+  render(<SearchPanel onSelect={() => {}} />)
+  search('linked')
+  fireEvent.click(screen.getByRole('button', { name: '결과 닫기' }))
+  await act(async () => { resolve(ok([first])); await pending })
+  expect(screen.queryByRole('status')).toBeNull()
+  expect(screen.queryByRole('list')).toBeNull()
+  expect(screen.getByRole<HTMLInputElement>('searchbox').value).toBe('')
 })

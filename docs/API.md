@@ -112,6 +112,7 @@ P0 MVP에서 frontend와 backend가 같은 경로와 데이터 의미를 사용�
 ```
 
 - `status`는 `pending`(대기), `processing`(진행), `completed`(텍스트 추출·판별과 `image` 페이지 OCR 완료), `failed`(실패) 중 하나다.
+- `processing` 중 OCR 대상이 정해지면 선택 필드 `"ocr_progress": {"completed": 2, "total": 8}`을 포함한다. `total`은 인식할 이미지 페이지 수이고 `completed`는 그중 인식을 마친 수다. 0부터 시작하며 결과 저장까지 끝났는지는 `status`로 판단한다. 대기, 분류, OCR 대상 없음, 완료, 실패 시 이 필드를 생략한다.
 - `page_kinds`는 `completed`에서 물리 페이지 순서대로 반환하며 나머지 상태는 `null`이다. `image`가 OCR 후보이고 `mixed`와 `unknown`은 검토 대상이다. 분류 기준과 한계는 [PDF 처리 문서](PDF_PROCESSING.md#페이지-종류)를 참고한다.
 - `error_code`는 `failed`에서만 설정된다. `original_missing`은 원본 없음, `invalid_pdf`는 PDF 파싱·페이지 추출 또는 페이지 수 불일치, `processing_error`는 기타 파일·저장 처리 오류, `interrupted`는 서버가 멈추면서 중단된 작업, `ocr_unavailable`은 서버에서 `tesseract` 실행 파일이나 필요한 언어 데이터를 찾지 못한 경우, `ocr_failed`는 스캔 페이지 렌더링·글자 인식 실패나 시간 초과를 뜻한다(#31). OCR 결과는 이 응답에 포함하지 않고 `Page.ocr_text`에 저장한다.
 

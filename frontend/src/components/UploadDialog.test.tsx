@@ -1,14 +1,67 @@
-﻿import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { expect, test, vi } from 'vitest'
+﻿import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, expect, test, vi } from 'vitest'
 import UploadDialog from './UploadDialog'
+
+afterEach(() => vi.unstubAllGlobals())
+
+test('selects weeks separately using the 4 × 4 picker and submits the selected values', async () => {
+  const request = vi.fn().mockResolvedValue({ ok: true })
+  vi.stubGlobal('fetch', request)
+  const onClose = vi.fn()
+  const { container } = render(<UploadDialog subjectId={1} returnFocusRef={{ current: null }} onClose={onClose} onUploaded={vi.fn()} />)
+  const files = ['a.pdf', 'b.pdf'].map((name) => new File(['data'], name))
+  fireEvent.change(container.querySelector('input[type=file]')!, { target: { files } })
+  fireEvent.click(screen.getByRole('button', { name: '업로드' }))
+  expect(request).not.toHaveBeenCalled()
+  const grid = within(screen.getByRole('group', { name: 'a.pdf 주차' }))
+  expect(grid.getAllByRole('button')).toHaveLength(16)
+  const first = grid.getByRole('button', { name: '1주차' })
+  fireEvent.keyDown(first, { key: 'ArrowDown' })
+  expect(document.activeElement).toBe(grid.getByRole('button', { name: '5주차' }))
+  fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
+  expect(onClose).not.toHaveBeenCalled()
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'a.pdf 주차 선택' }))
+  fireEvent.click(document.activeElement!)
+  fireEvent.click(screen.getByRole('button', { name: '16주차' }))
+  fireEvent.click(screen.getByRole('button', { name: 'b.pdf 주차 선택' }))
+  fireEvent.click(within(screen.getByRole('group', { name: 'b.pdf 주차' })).getByRole('button', { name: '1주차' }))
+  fireEvent.click(screen.getByRole('button', { name: '업로드' }))
+  await waitFor(() => expect(screen.getAllByText(/업로드 완료/)).toHaveLength(2))
+  expect(request.mock.calls.map(([, init]) => init.body.get('week_number'))).toEqual(['16', '1'])
+})
+
+test('the week popup dismisses independently of the upload dialog and restores the selected week', () => {
+  const onClose = vi.fn()
+  const { container } = render(<UploadDialog subjectId={1} returnFocusRef={{ current: null }} onClose={onClose} onUploaded={vi.fn()} />)
+  fireEvent.change(container.querySelector('input[type=file]')!, { target: { files: [new File(['data'], 'slides.pdf')] } })
+  const trigger = screen.getByRole('button', { name: 'slides.pdf 주차 선택' })
+  fireEvent.click(trigger)
+  const popup = screen.getByRole('group', { name: 'slides.pdf 주차' })
+  expect(popup.popover).toBe('manual')
+  expect(trigger.getAttribute('aria-controls')).toBe(popup.id)
+  fireEvent.click(screen.getByRole('button', { name: '8주차' }))
+  expect(screen.queryByRole('group')).toBeNull()
+  fireEvent.click(trigger)
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: '8주차' }))
+  fireEvent.click(screen.getByRole('dialog').parentElement!)
+  expect(screen.queryByRole('group')).toBeNull()
+  expect(document.activeElement).toBe(trigger)
+  expect(onClose).not.toHaveBeenCalled()
+})
+
 test('uploads separately and retries only failures', async () => {
   const fetchMock = vi.fn().mockResolvedValueOnce({ ok: true }).mockResolvedValueOnce({ ok: false, status: 422 }).mockResolvedValueOnce({ ok: true })
   vi.stubGlobal('fetch', fetchMock)
   const done = vi.fn()
   const { container } = render(<UploadDialog subjectId={7} returnFocusRef={{ current: null }} onClose={() => {}} onUploaded={done} />)
-  fireEvent.change(container.querySelector('input[type=file]')!, { target: { files: [new File(['a'], 'a.pdf'), new File(['b'], 'b.pdf')] } })
-  const weeks = screen.getAllByRole('textbox')
-  fireEvent.change(weeks[0], { target: { value: '2' } }); fireEvent.change(weeks[1], { target: { value: '3' } })
+  fireEvent.drop(screen.getByText('PDF를 여기에 놓으세요'), {
+    dataTransfer: { files: [new File(['a'], 'a.pdf'), new File(['b'], 'b.pdf')] },
+  })
+  for (const [file, week] of [['a.pdf', 2], ['b.pdf', 3]]) {
+    fireEvent.click(screen.getByRole('button', { name: `${file} 주차 선택` }))
+    const grid = within(screen.getByRole('group', { name: `${file} 주차` }))
+    fireEvent.click(grid.getByRole('button', { name: `${week}주차` }))
+  }
   fireEvent.submit(container.querySelector('form')!)
   await waitFor(() => expect(done).toHaveBeenCalledTimes(1))
   expect((fetchMock.mock.calls[0][1].body as FormData).get('subject_id')).toBe('7')

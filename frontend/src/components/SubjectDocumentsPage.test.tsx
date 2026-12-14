@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, act } from '@testing-library/react'
 import { useState } from 'react'
 import { expect, test, vi } from 'vitest'
 import SubjectDocumentsPage from './SubjectDocumentsPage'
-vi.mock('./PdfViewer', () => ({ default: ({ documentId }: { documentId: number }) => <div data-testid="viewer">PDF {documentId}</div> }))
+vi.mock('./PdfViewer', () => ({ default: ({ documentId, listButton }: { documentId: number; listButton?: React.ReactNode }) => <>{listButton}<div data-testid="viewer">PDF {documentId}</div></> }))
 vi.mock('./DocumentProcessingStatus', () => ({ default: () => null }))
 vi.mock('./UploadDialog', () => ({ default: ({ onUploaded }: { onUploaded: () => void }) => <button onClick={onUploaded}>모의 업로드 완료</button> }))
 
@@ -13,7 +13,7 @@ const docs = [
 const ok = (data: unknown) => ({ ok: true, json: async () => data })
 function Harness() {
   const [selected, setSelected] = useState<number | null>(11)
-  return <SubjectDocumentsPage subject={{ id: 1, name: '수업', document_count: 2 }} selectedDocumentId={selected} onBack={() => {}} onSelectDocument={setSelected} />
+  return <SubjectDocumentsPage subject={{ id: 1, name: '수업', document_count: 2 }} selectedDocumentId={selected} onBack={() => {}} onSelectDocument={(id) => setSelected(id)} />
 }
 
 test('document menu opens one at a time and closes outside without changing selection', async () => {
@@ -150,18 +150,31 @@ test('collapses and restores the document list with keyboard focus', async () =>
   vi.unstubAllGlobals()
 })
 
+test('a compact deep link keeps the selection and offers retry when its list fails', async () => {
+  vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }))
+  vi.stubGlobal('fetch', vi.fn().mockRejectedValueOnce(new Error()).mockResolvedValue(ok(docs)))
+  const select = vi.fn()
+  render(<SubjectDocumentsPage subject={{ id: 1, name: '수업', document_count: 2 }} selectedDocumentId={11} onBack={() => {}} onSelectDocument={select} />)
+  const retry = await screen.findByRole('button', { name: '다시 시도' })
+  fireEvent.click(retry)
+  expect((await screen.findByTestId('viewer')).textContent).toBe('PDF 11')
+  expect(select).not.toHaveBeenCalled()
+})
+
 test('compact document drawer restores focus on Escape and closes after selecting a PDF', async () => {
   vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }))
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(ok(docs)))
   render(<Harness />)
   await screen.findByTestId('viewer')
+  expect(screen.queryByRole('dialog')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: '자료 목록 펼치기' }))
   const drawer = screen.getByRole('dialog', { name: '자료 목록' })
   expect(drawer.getAttribute('aria-modal')).toBe('true')
   fireEvent.keyDown(drawer, { key: 'Escape' })
   const toggle = screen.getByRole('button', { name: '자료 목록 펼치기' })
   expect(document.activeElement).toBe(toggle)
   fireEvent.click(toggle)
-  fireEvent.click(screen.getByRole('button', { name: /유지\.pdf/, pressed: false }))
+  fireEvent.click(screen.getByRole('link', { name: /유지\.pdf/ }))
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(screen.getByTestId('viewer').textContent).toBe('PDF 12')
 })

@@ -1,10 +1,15 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, expect, test, vi } from 'vitest'
 import App from './App'
 
 vi.mock('./components/PdfViewer', () => ({
-  default: ({ documentId, initialPage }: { documentId: number; initialPage?: number }) => (
-    <div data-testid="viewer">PDF {documentId} page {initialPage ?? '-'}</div>
+  default: ({ documentId, initialPage, initialNotesOpen, onReadingChange }: {
+    documentId: number; initialPage?: number; initialNotesOpen: boolean; onReadingChange: (page: number, notes: boolean) => void
+  }) => (
+    <>
+      <div data-testid="viewer" data-notes={initialNotesOpen}>PDF {documentId} page {initialPage ?? '-'}</div>
+      <button onClick={() => onReadingChange(9, true)}>9쪽 읽기</button>
+    </>
   ),
 }))
 vi.mock('./components/DocumentProcessingStatus', () => ({ default: () => null }))
@@ -39,7 +44,8 @@ async function searchAndChooseResult() {
 
 test('choosing a search result opens its subject, document and page', async () => {
   await searchAndChooseResult()
-  expect(window.location.pathname).toBe('/subjects/7')
+  expect(window.location.pathname).toBe('/subjects/7/documents/4')
+  expect(window.location.search).toBe('?page=21')
   expect((await screen.findByTestId('viewer')).textContent).toBe('PDF 4 page 21')
 })
 
@@ -50,4 +56,80 @@ test('choosing another document afterwards stops forcing the searched page', asy
   expect(screen.getByTestId('viewer').textContent).toBe('PDF 5 page -')
   fireEvent.click(screen.getByTitle('week1.pdf'))
   expect(screen.getByTestId('viewer').textContent).toBe('PDF 4 page -')
+})
+
+async function traverse(direction: 'back' | 'forward') {
+  await act(async () => {
+    const changed = new Promise<void>(resolve => window.addEventListener('popstate', () => resolve(), { once: true }))
+    window.history[direction]()
+    await changed
+  })
+}
+
+test('back and forward traverse the list and each PDF without inserting page or duplicate visits', async () => {
+  render(<App />)
+  fireEvent.click(await screen.findByRole('link', { name: '자료구조 과목 열기' }))
+  const first = await screen.findByRole('link', { name: /week1.pdf/ })
+  expect(first.getAttribute('href')).toBe('/subjects/7/documents/4')
+  fireEvent.click(first)
+  await screen.findByTestId('viewer')
+  fireEvent.click(screen.getByText('9쪽 읽기'))
+  fireEvent.click(first)
+  expect(window.location.search).toBe('?page=9')
+  fireEvent.click(screen.getByTitle('other.pdf'))
+  expect(window.location.pathname).toBe('/subjects/7/documents/5')
+  expect(window.location.search).toBe('')
+  await traverse('back')
+  expect(screen.getByTestId('viewer').textContent).toBe('PDF 4 page 9')
+  expect(screen.getByTestId('viewer').dataset.notes).toBe('true')
+  fireEvent.click(screen.getByRole('button', { name: '자료 목록 접기' }))
+  await traverse('back')
+  expect(window.location.pathname).toBe('/subjects/7')
+  expect(screen.queryByTestId('viewer')).toBeNull()
+  expect(document.getElementById('document-sidebar')?.hasAttribute('inert')).toBe(false)
+  await traverse('back')
+  expect(window.location.pathname).toBe('/')
+  await traverse('forward')
+  await screen.findByTitle('week1.pdf')
+  expect(screen.queryByTestId('viewer')).toBeNull()
+  await traverse('forward')
+  expect(screen.getByTestId('viewer').textContent).toBe('PDF 4 page 9')
+  await traverse('forward')
+  expect(screen.getByTestId('viewer').textContent).toBe('PDF 5 page -')
+})
+
+test('search opens the subject list on Back and restores the hit and notes on Forward', async () => {
+  await searchAndChooseResult()
+  await screen.findByTestId('viewer')
+  await traverse('back')
+  expect(window.location.pathname).toBe('/subjects/7')
+  expect(screen.queryByTestId('viewer')).toBeNull()
+  await traverse('forward')
+  expect(screen.getByTestId('viewer').textContent).toBe('PDF 4 page 21')
+  expect(screen.getByTestId('viewer').dataset.notes).toBe('true')
+})
+
+test('a direct page link loads the PDF without opening notes and the subject link opens its list', async () => {
+  window.history.replaceState({}, '', '/subjects/7/documents/4?page=6')
+  render(<App />)
+  const viewer = await screen.findByTestId('viewer')
+  expect(viewer.textContent).toBe('PDF 4 page 6')
+  expect(viewer.dataset.notes).toBe('false')
+  expect(document.title).toContain('week1.pdf')
+  fireEvent.click(screen.getByRole('link', { name: '자료구조 자료 목록' }))
+  expect(window.location.pathname).toBe('/subjects/7')
+  expect(screen.queryByTestId('viewer')).toBeNull()
+  await traverse('back')
+  expect(screen.getByTestId('viewer').textContent).toBe('PDF 4 page 6')
+})
+
+test('a missing document is replaced with its subject list without trapping Back', async () => {
+  window.history.pushState({}, '', '/subjects/7/documents/99?page=2')
+  render(<App />)
+  await screen.findByTitle('week1.pdf')
+  await waitFor(() => expect(window.location.pathname).toBe('/subjects/7'))
+  expect(window.location.search).toBe('')
+  expect(screen.queryByTestId('viewer')).toBeNull()
+  await traverse('back')
+  expect(window.location.pathname).toBe('/')
 })

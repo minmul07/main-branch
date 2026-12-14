@@ -1,10 +1,12 @@
+import PdfLoading from './PdfLoading'
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { listDocuments } from '../documentsApi'
+import { Brand, Icon, StudyArt } from './StudyArt'
 import UploadDialog from './UploadDialog'
 import DeleteDialog from './DeleteDialog'
 import DocumentProcessingStatus from './DocumentProcessingStatus'
-import type { MockDocument } from '../types'
-import type { PageTarget, Subject } from '../types'
+import { documentPath, followInApp, rememberReading, subjectPath } from '../navigation'
+import type { MockDocument, Subject } from '../types'
 
 const PdfViewer = lazy(() => import('./PdfViewer'))
 
@@ -15,15 +17,17 @@ function SidebarIcon() {
 type SubjectDocumentsPageProps = {
   subject: Subject
   selectedDocumentId: number | null
-  pageTarget?: PageTarget | null
+  initialPage?: number
+  initialNotesOpen?: boolean
   onBack: () => void
-  onSelectDocument: (documentId: number | null) => void
+  onSelectDocument: (documentId: number | null, replace?: boolean) => void
 }
 
 function SubjectDocumentsPage({
   subject,
   selectedDocumentId,
-  pageTarget = null,
+  initialPage,
+  initialNotesOpen = false,
   onBack,
   onSelectDocument,
 }: SubjectDocumentsPageProps) {
@@ -43,9 +47,6 @@ function SubjectDocumentsPage({
   const deleteFocus = useRef<HTMLElement | null>(null)
   const alive = useRef(true)
   const listVersion = useRef(0)
-  const selection = useRef(selectedDocumentId)
-  const selectDocument = useRef(onSelectDocument)
-  useLayoutEffect(() => { selection.current = selectedDocumentId; selectDocument.current = onSelectDocument }, [selectedDocumentId, onSelectDocument])
   useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
   useEffect(() => {
     function reconcile() { setAttempt((n) => n + 1) }
@@ -53,13 +54,22 @@ function SubjectDocumentsPage({
     return () => window.removeEventListener('deletion-settled', reconcile)
   }, [])
   const [uploading, setUploading] = useState(false)
-  const [compact, setCompact] = useState(() => window.matchMedia?.('(max-width: 760px)').matches ?? false)
+  const [compact, setCompact] = useState(() => window.matchMedia?.('(max-width: 1040px)').matches ?? false)
   const [desktopCollapsed, setDesktopCollapsed] = useState(false)
-  const [drawerOpen, setDrawerOpen] = useState(true)
-  const collapsed = compact ? !drawerOpen : desktopCollapsed
-  const modalDrawer = compact && drawerOpen
+  const [drawerOpen, setDrawerOpen] = useState(false)
+  useEffect(() => {
+    function resetSidebar() {
+      setDrawerOpen(false)
+      setOpenMenuId(null)
+      setDesktopCollapsed(false)
+    }
+    window.addEventListener('popstate', resetSidebar)
+    return () => window.removeEventListener('popstate', resetSidebar)
+  }, [])
+  const collapsed = compact ? !drawerOpen && selectedDocumentId !== null : desktopCollapsed
+  const modalDrawer = compact && drawerOpen && selectedDocumentId !== null
   useLayoutEffect(() => {
-    const query = window.matchMedia?.('(max-width: 760px)')
+    const query = window.matchMedia?.('(max-width: 1040px)')
     if (!query) return
     function update(event: MediaQueryListEvent) {
       setCompact(event.matches)
@@ -71,34 +81,22 @@ function SubjectDocumentsPage({
   const addRef = useRef<HTMLButtonElement>(null)
   const collapseRef = useRef<HTMLButtonElement>(null)
   const expandRef = useRef<HTMLButtonElement>(null)
-  const sidebarRef = useRef<HTMLElement>(null)
-  const sidebarContainerRef = useRef<HTMLDivElement>(null)
-  const toggledRef = useRef(compact)
-  useLayoutEffect(() => {
-    const sidebar = sidebarRef.current
-    const container = sidebarContainerRef.current
-    if (!sidebar || !container) return
-    const measure = () => {
-      const rect = sidebar.getBoundingClientRect()
-      container.style.setProperty('--sidebar-width', `${rect.width}px`)
-      container.style.setProperty('--sidebar-height', `${rect.height}px`)
-    }
-    measure()
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
-    observer?.observe(sidebar)
-    return () => observer?.disconnect()
-  }, [])
+  const toggledRef = useRef(modalDrawer)
   useLayoutEffect(() => {
     if (toggledRef.current) {
       (collapsed ? expandRef : collapseRef).current?.focus()
       toggledRef.current = false
     }
   }, [collapsed])
+  const prepareResize = useRef<(() => void) | null>(null)
   function toggleSidebar() {
     toggledRef.current = true
     setOpenMenuId(null)
     if (compact) setDrawerOpen(!drawerOpen)
-    else setDesktopCollapsed(!desktopCollapsed)
+    else {
+      prepareResize.current?.()
+      setDesktopCollapsed(!desktopCollapsed)
+    }
   }
   useEffect(() => {
     let current = true
@@ -106,7 +104,6 @@ function SubjectDocumentsPage({
     listDocuments(subject.id).then((items) => {
       if (current && version === listVersion.current) {
         setDocuments(items); setState('ready')
-        if (selection.current !== null && !items.some((item) => item.id === selection.current)) selectDocument.current(null)
       }
     }).catch(() => { if (current && version === listVersion.current) setState('error') })
     return () => { current = false }
@@ -116,10 +113,23 @@ function SubjectDocumentsPage({
     const items = await listDocuments(subject.id)
     if (!alive.current || version !== listVersion.current) return
     setDocuments(items); setState('ready')
-    if (selection.current !== null && !items.some((item) => item.id === selection.current)) onSelectDocument(null)
   }
+  const listButton = collapsed && <button ref={expandRef} className="sidebar-show" type="button" aria-label="자료 목록 펼치기" aria-controls="document-sidebar" aria-expanded={false} onClick={toggleSidebar}><SidebarIcon />자료 목록</button>
   const selectedDocument = documents.find((document) => document.id === selectedDocumentId)
-  const target = selectedDocument && pageTarget?.documentId === selectedDocument.id ? pageTarget : null
+  useEffect(() => {
+    // 삭제한 자료의 과거 방문 기록도 새 기록을 만들지 않고 목록으로 정정한다.
+    if (state === 'ready' && selectedDocumentId !== null && !selectedDocument) onSelectDocument(null, true)
+  }, [state, selectedDocumentId, selectedDocument, onSelectDocument])
+  useEffect(() => {
+    document.title = selectedDocument ? `${selectedDocument.filename} · ${subject.name} · Folio` : `Folio · ${subject.name}`
+  }, [subject.name, selectedDocument])
+
+  const listError = state === 'error' && (
+    <div role="alert">자료를 불러오지 못했습니다. <button type="button" onClick={() => {
+      setState('loading')
+      setAttempt((n) => n + 1)
+    }}>다시 시도</button></div>
+  )
 
   function formatFileSize(bytes: number) {
     const kilobytes = bytes / 1024
@@ -136,49 +146,102 @@ function SubjectDocumentsPage({
   }
 
   return (
-    <section className="subject-page" aria-labelledby="subject-page-title">
+    <section className={selectedDocumentId === null ? "subject-page choosing" : "subject-page"} aria-labelledby="subject-page-title">
       <header className="subject-page-header" inert={modalDrawer}>
-        <button className="subject-page-back" type="button" onClick={onBack}>
-          <span aria-hidden="true">←</span>
-          내 수업
+        <button className="subject-page-back" aria-label="내 수업" title="내 수업" type="button" onClick={onBack}>
+          <Brand /><span>내 수업</span>
         </button>
-        <h1 id="subject-page-title">{subject.name}</h1>
+        <Icon name="right" />
+        <h1 id="subject-page-title" title={subject.name}>
+          {selectedDocumentId === null ? subject.name : (
+            <a href={subjectPath(subject.id)} aria-label={`${subject.name} 자료 목록`} onClick={(event) => {
+              if (!followInApp(event)) return
+              setDesktopCollapsed(false)
+              onSelectDocument(null)
+            }}>{subject.name}</a>
+          )}
+        </h1>
+        {selectedDocument && <>
+          <Icon name="right" />
+          <div className="document-titlebar">
+            <h2 id="document-details-title" title={selectedDocument.filename}>{selectedDocument.filename}</h2>
+            <div className="document-info">
+              <button type="button" aria-label="자료 정보" aria-describedby="document-metadata"><Icon name="info" /></button>
+              <dl className="document-metadata" id="document-metadata">
+                <div>
+                  <dt>파일명</dt>
+                  <dd>{selectedDocument.filename}</dd>
+                </div>
+                <div>
+                  <dt>주차</dt>
+                  <dd>{selectedDocument.week_number}주차</dd>
+                </div>
+                <div>
+                  <dt>크기</dt>
+                  <dd>{formatFileSize(selectedDocument.file_size_bytes)}</dd>
+                </div>
+                <div>
+                  <dt>페이지 수</dt>
+                  <dd>{selectedDocument.page_count === null ? '확인 전' : `${selectedDocument.page_count}페이지`}</dd>
+                </div>
+                <div>
+                  <dt>추가 일시</dt>
+                  <dd>{formatUploadDate(selectedDocument.uploaded_at)}</dd>
+                </div>
+              </dl>
+            </div>
+          </div>
+        </>}
+        {!selectedDocument && listButton}
       </header>
 
       {uploading && <UploadDialog subjectId={subject.id} returnFocusRef={addRef} onClose={() => setUploading(false)} onUploaded={() => setAttempt((n) => n + 1)} />}
-      {deleting && <DeleteDialog kind="documents" id={deleting.id} name={deleting.filename} returnFocusRef={deleteFocus} onClose={() => setDeleting(null)} onDeleted={() => { setDocuments((items) => items.filter((item) => item.id !== deleting.id)); if (selection.current === deleting.id) onSelectDocument(null) }} onRefresh={refreshDocuments} />}
+      {deleting && <DeleteDialog kind="documents" id={deleting.id} name={deleting.filename} returnFocusRef={deleteFocus} onClose={() => setDeleting(null)} onDeleted={() => { setDocuments((items) => items.filter((item) => item.id !== deleting.id)) }} onRefresh={refreshDocuments} />}
       <div className={`subject-page-layout${collapsed ? ' sidebar-collapsed' : ''}`}>
-        <div className="document-sidebar-container" ref={sidebarContainerRef}>
+        <div className="document-sidebar-container">
         {modalDrawer && <div className="document-drawer-backdrop" aria-hidden="true" onClick={toggleSidebar} />}
         <aside role={modalDrawer ? 'dialog' : undefined} aria-modal={modalDrawer || undefined} onKeyDown={(event) => {
-          if (modalDrawer && event.key === 'Escape') {
+          if (event.key === 'Escape' && openMenuId !== null) {
+            setOpenMenuId(null)
+            event.stopPropagation()
+          } else if (modalDrawer && event.key === 'Escape') {
             event.stopPropagation()
             toggleSidebar()
           }
-        }} ref={sidebarRef} id="document-sidebar" className="document-sidebar" aria-labelledby="document-sidebar-title" inert={collapsed}>
-          <div className="document-heading"><button ref={collapseRef} className="sidebar-toggle" type="button" aria-label="자료 목록 접기" aria-controls="document-sidebar" aria-expanded={!collapsed} onClick={toggleSidebar}><SidebarIcon /></button><h2 id="document-sidebar-title">자료 목록</h2><button ref={addRef} className="document-add" type="button" aria-label="자료 추가" onClick={() => setUploading(true)}>+</button></div>
-          {state === 'loading' && <p role="status">Loading...</p>}
-          {state === 'error' && <div role="alert">자료를 불러오지 못했습니다. <button type="button" onClick={() => { setState('loading'); setAttempt((n) => n + 1) }}>다시 시도</button></div>}
+        }} id="document-sidebar" className="document-sidebar" aria-labelledby="document-sidebar-title" inert={collapsed}>
+          <div className="document-heading">
+            <h2 id="document-sidebar-title">자료 목록</h2>
+            <span className="count">{documents.length}</span>
+            <button ref={collapseRef} className="sidebar-toggle" type="button" aria-label="자료 목록 접기" title="자료 목록 접기" aria-controls="document-sidebar" aria-expanded={!collapsed} onClick={toggleSidebar}><SidebarIcon /></button>
+          </div>
+          <button ref={addRef} className="document-add" type="button" aria-label="자료 추가" onClick={() => setUploading(true)}><Icon name="plus" />PDF 자료 추가</button>
+          {state === 'loading' && <p role="status"><span className="busy-ring" /> 자료를 불러오는 중…</p>}
+          {!collapsed && listError}
           {state === 'ready' && documents.length === 0 && <p>등록된 자료가 없습니다.</p>}
           <ul className="document-list" aria-label={`${subject.name} 자료 목록`}>
             {state === 'ready' && documents.map((document) => (
               <li key={document.id}>
-                <button
+                <a
                   className="document-row"
-                  type="button"
-                  aria-pressed={selectedDocumentId === document.id}
-                  onClick={() => {
-                    onSelectDocument(document.id)
-                    if (modalDrawer) toggleSidebar()
+                  href={documentPath(subject.id, document.id)}
+                  aria-current={selectedDocumentId === document.id ? 'page' : undefined}
+                  onClick={(event) => {
+                    if (!followInApp(event)) return
+                    if (document.id !== selectedDocumentId) onSelectDocument(document.id)
+                    if (compact) {
+                      toggledRef.current = true
+                      setDrawerOpen(false)
+                    }
                   }}
                 >
+                  <span className="pdf-file-icon" aria-hidden="true"><Icon name="file" /></span>
                   <span title={document.filename}>{document.filename}</span>
-                  <span>{document.week_number}주차</span>
-                </button>
+                  <span>{document.week_number}주차{document.page_count && <span aria-hidden="true"> · {document.page_count}페이지</span>}</span>
+                </a>
                 <div className="notebook-info document-menu" data-document-menu>
-                  <button type="button" className="notebook-info-toggle" aria-label={`${document.filename} 메뉴`} aria-haspopup="dialog" aria-expanded={openMenuId === document.id} aria-controls={openMenuId === document.id ? `document-menu-${document.id}` : undefined} onClick={() => setOpenMenuId((current) => current === document.id ? null : document.id)}>⋮</button>
+                  <button type="button" className="notebook-info-toggle" aria-label={`${document.filename} 메뉴`} aria-haspopup="dialog" aria-expanded={openMenuId === document.id} aria-controls={openMenuId === document.id ? `document-menu-${document.id}` : undefined} onClick={() => setOpenMenuId((current) => current === document.id ? null : document.id)}><Icon name="more" /></button>
                   {openMenuId === document.id && <div className="notebook-info-content" id={`document-menu-${document.id}`} role="dialog" aria-label={`${document.filename} 메뉴`}>
-                    <button type="button" aria-label={`${document.filename} 삭제`} onClick={(event) => { deleteFocus.current = event.currentTarget.parentElement?.previousElementSibling as HTMLElement; setOpenMenuId(null); setDeleting(document) }}>삭제</button>
+                    <button type="button" aria-label={`${document.filename} 삭제`} onClick={(event) => { deleteFocus.current = event.currentTarget.parentElement?.previousElementSibling as HTMLElement; setOpenMenuId(null); setDeleting(document) }}><Icon name="trash" />삭제</button>
                   </div>}
                 </div>
                 <DocumentProcessingStatus documentId={document.id} filename={document.filename} onCompleted={() => { refreshDocuments().catch(() => {}) }} />
@@ -186,53 +249,36 @@ function SubjectDocumentsPage({
             ))}
           </ul>
         </aside>
-        <button ref={expandRef} className="sidebar-show" type="button" aria-label="자료 목록 펼치기" aria-controls="document-sidebar" aria-expanded={!collapsed} tabIndex={collapsed ? 0 : -1} aria-hidden={!collapsed} onClick={toggleSidebar}><SidebarIcon />자료 목록</button>
         </div>
 
         <section inert={modalDrawer} className="document-details" aria-labelledby={selectedDocument ? "document-details-title" : undefined} aria-label={selectedDocument ? undefined : "자료 본문"}>
           {selectedDocument ? (
-            <>
-            <div className="document-titlebar">
-              <h2 id="document-details-title" title={selectedDocument.filename}>{selectedDocument.filename}</h2>
-              <div className="document-info">
-                <button type="button" aria-label="자료 정보" aria-describedby="document-metadata">ⓘ</button>
-            <dl className="document-metadata" id="document-metadata">
-              <div>
-                <dt>파일명</dt>
-                <dd>{selectedDocument.filename}</dd>
-              </div>
-              <div>
-                <dt>주차</dt>
-                <dd>{selectedDocument.week_number}주차</dd>
-              </div>
-              <div>
-                <dt>크기</dt>
-                <dd>{formatFileSize(selectedDocument.file_size_bytes)}</dd>
-              </div>
-              <div>
-                <dt>페이지 수</dt>
-                <dd>{selectedDocument.page_count === null ? '확인 전' : `${selectedDocument.page_count}페이지`}</dd>
-              </div>
-              <div>
-                <dt>추가 일시</dt>
-                <dd>{formatUploadDate(selectedDocument.uploaded_at)}</dd>
-              </div>
-            </dl>
-              </div>
-            </div>
             <div className="document-viewer-box">
-              <Suspense fallback={<p className="document-placeholder" role="status">PDF 뷰어를 불러오는 중...</p>}>
+              <Suspense fallback={<>{listButton}<PdfLoading /></>}>
                 <PdfViewer
-                  key={`${selectedDocument.id}-${target?.nonce ?? 0}`}
+                  key={selectedDocument.id}
+                  listButton={listButton}
+                  prepareResize={prepareResize}
                   documentId={selectedDocument.id}
                   showNotes
-                  initialPage={target?.page}
+                  initialPage={initialPage}
+                  initialNotesOpen={initialNotesOpen}
+                  onReadingChange={(page, open) => rememberReading(subject.id, selectedDocument.id, page, open)}
                 />
               </Suspense>
             </div>
-            </>
+          ) : selectedDocumentId !== null && state === 'loading' ? (
+            <div className="document-viewer-box"><PdfLoading /></div>
           ) : (
-            <>{collapsed && <div className="document-titlebar" />}<div className="document-viewer-box"><p className="document-placeholder">PDF를 선택하면 원문이 여기에 표시됩니다.</p></div></>
+            <div className="document-placeholder">
+              {collapsed && listError}
+              <StudyArt />
+              {state === 'ready' && <>
+                <h2>{documents.length ? '읽을 자료를 선택하세요' : '첫 강의자료를 추가해 보세요'}</h2>
+                <p>{documents.length ? 'PDF를 읽으며 페이지마다 메모를 남길 수 있어요.' : '수업 자료를 주차별로 정리하고 검색할 수 있어요.'}</p>
+                {collapsed && <button type="button" onClick={toggleSidebar}>자료 목록 열기</button>}
+              </>}
+            </div>
           )}
         </section>
       </div>
