@@ -224,12 +224,12 @@ export default function SearchPanel({ initialQuery = '', restored, onBack, onSea
           />
           <button type="submit" disabled={state === 'loading' && !response}>검색</button>
         </form>
+        {onBack && (
+          <button type="button" className="search-back" onClick={onBack}>
+            <Icon name="arrow" />내 수업 목록으로 돌아가기
+          </button>
+        )}
       </div>
-      {onBack && (
-        <button type="button" className="search-back" onClick={onBack}>
-          <Icon name="arrow" />내 수업 목록으로 돌아가기
-        </button>
-      )}
       {state !== 'idle' && (
         <div className="result-heading">
           <strong>

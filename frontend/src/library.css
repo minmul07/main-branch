@@ -93,7 +93,11 @@ input:focus, textarea:focus { border-color: var(--accent); outline: none; box-sh
 .search-document button:active:enabled { transform: none; }
 .search-back { margin-top: 10px; color: var(--accent); font-size: 14px; padding: 8px 0; }
 .search-back .icon { width: 16px; transform: rotate(180deg); }
-.search-back + .result-heading { margin-top: 8px; }
+.search-toolbar:has(.search-back) {
+  position: sticky; top: 0; z-index: 1; margin-top: 12px; padding-top: 12px; background: #f7f9fb;
+}
+.search-panel :is(button, a) { scroll-margin-top: 124px; }
+.search-toolbar + .result-heading { margin-top: 8px; }
 .search-result-page { display: flex; flex-wrap: wrap; gap: 2px 6px; color: var(--accent); font-size: 13px; font-variant-numeric: tabular-nums; }
 .search-result-snippet { white-space: normal; overflow-wrap: anywhere; font-weight: 400; color: var(--ink); }
 .search-result .icon { width: 16px; color: #8196a9; transition: transform .16s; }
