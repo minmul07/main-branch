@@ -84,7 +84,7 @@ input:focus, textarea:focus { border-color: var(--accent); outline: none; box-sh
 .search-panel p, .search-panel [role=alert] { margin-top: 16px; }
 .result-heading strong { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; }
 .result-heading strong span { font-size: 13px; font-weight: 500; color: var(--muted); }
-.search-results { display: grid; gap: 14px; max-height: 50vh; overflow: auto; scrollbar-width: thin; padding: 4px; margin: 0 -4px; }
+.search-results { display: grid; gap: 14px; padding: 4px; margin: 0 -4px; }
 .search-document { min-width: 0; background: var(--paper); border: 1px solid var(--line); border-radius: 14px; animation: rise .18s ease-out; }
 .search-document header {
   display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px;
@@ -101,9 +101,8 @@ input:focus, textarea:focus { border-color: var(--accent); outline: none; box-sh
 .search-document button:last-child { border-radius: 0 0 13px 13px; }
 .search-document button:focus-visible { outline-offset: -3px; }
 .search-document button:active:enabled { transform: none; }
-.search-pagination { display: flex; justify-content: center; align-items: center; gap: 16px; margin-top: 12px; font-size: 14px; }
-.search-pagination button { border: 1px solid var(--line); padding: 6px 14px; border-radius: 8px; }
-.search-pagination button:disabled { opacity: .45; }
+.search-back { color: var(--accent); font-size: 14px; padding: 8px 0 8px 8px; }
+.search-back .icon { transform: rotate(180deg); }
 .search-result-page { display: flex; flex-wrap: wrap; gap: 2px 6px; color: var(--accent); font-size: 13px; font-variant-numeric: tabular-nums; }
 .search-result-snippet { white-space: normal; overflow-wrap: anywhere; font-weight: 400; color: var(--ink); }
 .search-result .icon { width: 16px; color: #8196a9; transition: transform .16s; }
@@ -220,7 +219,6 @@ mark { border-radius: 3px; background: #ffe59e; color: var(--ink); }
   .search-banner .study-art { width: 103px; right: 5px; top: 33px; }
   .search-form { width: 100%; padding-left: 10px; gap: 6px; font-size: 14px; }
   .search-form button { padding: 0 12px; }
-  .search-results { max-height: none; overflow: visible; }
   .result-heading button { padding: 0 4px; }
   .search-document header { padding: 12px; gap: 8px; }
   .search-document h3 { font-size: 15px; }

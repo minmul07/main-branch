@@ -23,7 +23,7 @@ export type MockDocument = {
 export type SearchResponse = {
   items: SearchResult[]
   total: number
-  page: number
+  page: number | null
   has_next: boolean
 }
 

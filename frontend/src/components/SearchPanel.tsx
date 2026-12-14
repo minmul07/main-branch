@@ -79,53 +79,89 @@ function DocumentResults({ pages, query, onSelect }: SearchPanelProps & { pages:
   )
 }
 
-export default function SearchPanel({ onSelect }: SearchPanelProps) {
-  const [input, setInput] = useState('')
-  const [submitted, setSubmitted] = useState('')
-  const [state, setState] = useState<SearchState>('idle')
-  const [page, setPage] = useState(1)
+type PanelProps = SearchPanelProps & {
+  initialQuery?: string
+  onSearch?: (query: string) => void
+}
+
+export default function SearchPanel({ initialQuery = '', onSearch, onSelect }: PanelProps) {
+  const [input, setInput] = useState(initialQuery)
+  const [submitted, setSubmitted] = useState(initialQuery)
+  const [state, setState] = useState<SearchState>(initialQuery ? 'loading' : 'idle')
   const [response, setResponse] = useState<SearchResponse | null>(null)
   const results = response?.items ?? []
   const groups = groupByDocument(results)
   const [emptyQuery, setEmptyQuery] = useState(false)
-  // 늦게 도착한 이전 검색 결과가 최신 결과를 덮어쓰지 않도록 요청 번호를 센다.
-  const requestId = useRef(0)
+  const request = useRef<AbortController | null>(null)
+  const sentinel = useRef<HTMLDivElement>(null)
 
   function clear() {
-    requestId.current++
+    request.current?.abort()
     setInput('')
+    setResponse(null)
     setState('idle')
     setEmptyQuery(false)
+    if (initialQuery) onSearch?.('')
   }
 
-  async function run(query: string, target = 1) {
-    setPage(target)
-    const id = ++requestId.current
+  function run(query: string, offset = 0) {
+    if (!offset) setResponse(null)
     setSubmitted(query)
     setState('loading')
+    void load(query, offset)
+  }
+
+  async function load(query: string, offset: number) {
+    request.current?.abort()
+    const controller = new AbortController()
+    request.current = controller
     try {
-      const items = await searchPages(query, target)
-      if (id !== requestId.current) return
-      setResponse(items)
+      const batch = await searchPages(query, offset, controller.signal)
+      if (controller.signal.aborted) return
+      setResponse(previous => offset && previous
+        ? { ...batch, items: [...previous.items, ...batch.items] }
+        : batch)
       setState('ready')
     } catch {
-      if (id !== requestId.current) return
-      setState('error')
+      if (!controller.signal.aborted) setState('error')
     }
   }
+
+  useEffect(() => {
+    if (initialQuery) void load(initialQuery, 0)
+    return () => request.current?.abort()
+  }, [initialQuery])
+
+  useEffect(() => {
+    const target = sentinel.current
+    if (!target || state !== 'ready' || !response?.has_next) return
+    let active = true
+    const observer = new IntersectionObserver(entries => {
+      if (!active || !entries.some(entry => entry.isIntersecting)) return
+      active = false
+      observer.disconnect()
+      run(submitted, response.items.length)
+    }, { rootMargin: '0px 0px 320px 0px' })
+    observer.observe(target)
+    return () => {
+      active = false
+      observer.disconnect()
+    }
+  }, [state, response, submitted])
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const query = input.trim()
     if (!query) {
-      requestId.current++
+      request.current?.abort()
       setEmptyQuery(true)
       setResponse(null)
       setState('idle')
       return
     }
     setEmptyQuery(false)
-    void run(query)
+    if (onSearch && query !== initialQuery) onSearch(query)
+    else run(query)
   }
 
   return (
@@ -141,47 +177,42 @@ export default function SearchPanel({ onSelect }: SearchPanelProps) {
             placeholder="모든 수업의 PDF와 메모에서 검색"
             maxLength={100}
             value={input}
-            onChange={(event) => event.target.value ? setInput(event.target.value) : clear()}
+            onChange={(event) => setInput(event.target.value)}
             onKeyDown={(event) => { if (event.key === 'Escape') clear() }}
           />
-          <button type="submit" disabled={state === 'loading'}>검색</button>
+          <button type="submit" disabled={state === 'loading' && !response}>검색</button>
         </form>
       </div>
       {state !== 'idle' && (
         <div className="result-heading">
           <strong>
             검색 결과
-            {state === 'ready' && response && (
+            {response && (
               <span>
                 PDF {groups.size}개 · {results.length}건
                 {response.total > results.length && ` / 전체 ${response.total}건`}
               </span>
             )}
           </strong>
-          <button type="button" onClick={clear}><Icon name="close" />결과 닫기</button>
+          <button type="button" onClick={clear}><Icon name="close" />검색 초기화</button>
         </div>
       )}
       {emptyQuery && <p role="alert">검색어를 입력하세요.</p>}
-      {state === 'loading' && <p role="status">검색 중...</p>}
-      {state === 'error' && (
-        <div role="alert">
-          검색하지 못했습니다. <button type="button" onClick={() => { void run(submitted, page) }}>다시 시도</button>
-        </div>
-      )}
-      {state === 'ready' && response?.total === 0 && <p>“{submitted}”에 대한 결과가 없습니다.</p>}
-      {state === 'ready' && results.length > 0 && (
+      {response?.total === 0 && <p>“{submitted}”에 대한 결과가 없습니다.</p>}
+      {results.length > 0 && (
         <ul className="search-results" aria-label={`“${submitted}” 검색 결과`}>
           {Array.from(groups, ([id, pages]) => (
             <DocumentResults key={id} pages={pages} query={submitted} onSelect={onSelect} />
           ))}
         </ul>
       )}
-      {state === 'ready' && response && (response.total > 0 || response.page > 1) && (
-        <nav className="search-pagination" aria-label="검색 결과 페이지">
-          <button disabled={response.page === 1} onClick={() => void run(submitted, response.page - 1)}>이전</button>
-          <span aria-current="page">{response.page}페이지</span>
-          <button disabled={!response.has_next} onClick={() => void run(submitted, response.page + 1)}>다음</button>
-        </nav>
+      {state === 'ready' && response?.has_next && <div ref={sentinel} aria-hidden="true" />}
+      {state === 'loading' && <p role="status">{response ? '결과를 더 불러오는 중...' : '검색 중...'}</p>}
+      {state === 'error' && (
+        <div role="alert">
+          {response ? '추가 결과를 불러오지 못했습니다.' : '검색하지 못했습니다.'}
+          <button type="button" onClick={() => run(submitted, results.length)}>다시 시도</button>
+        </div>
       )}
     </section>
   )

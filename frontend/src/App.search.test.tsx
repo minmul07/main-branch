@@ -99,11 +99,24 @@ test('back and forward traverse the list and each PDF without inserting page or 
   expect(screen.getByTestId('viewer').textContent).toBe('PDF 5 page -')
 })
 
-test('search opens the subject list on Back and restores the hit and notes on Forward', async () => {
+test('a search link replaces the library and provides a return button', async () => {
+  window.history.replaceState({}, '', '/search?q=linked')
+  render(<App />)
+  await screen.findByRole('list', { name: '“linked” 검색 결과' })
+  expect(screen.queryByRole('list', { name: '과목 목록' })).toBeNull()
+  expect(screen.getByRole<HTMLInputElement>('searchbox').value).toBe('linked')
+  fireEvent.click(screen.getByRole('button', { name: '내 수업 목록으로 돌아가기' }))
+  expect(window.location.pathname).toBe('/')
+  expect(screen.getByRole('list', { name: '과목 목록' })).toBeTruthy()
+  expect(screen.queryByText('검색 결과')).toBeNull()
+})
+
+test('search restores the query on Back and restores the hit and notes on Forward', async () => {
   await searchAndChooseResult()
   await screen.findByTestId('viewer')
   await traverse('back')
-  expect(window.location.pathname).toBe('/subjects/7')
+  expect(window.location.pathname + window.location.search).toBe('/search?q=linked')
+  await screen.findByRole('list', { name: '“linked” 검색 결과' })
   expect(screen.queryByTestId('viewer')).toBeNull()
   await traverse('forward')
   expect(screen.getByTestId('viewer').textContent).toBe('PDF 4 page 21')

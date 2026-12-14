@@ -56,10 +56,11 @@ def _like_pattern(query: str) -> str:
 
 
 def search_pages(
-    session: Session, query: str, *, subject_id: int | None = None, limit: int = 50, page: int = 1
+    session: Session, query: str, *, subject_id: int | None = None, limit: int = 50,
+    offset: int = 0, group_documents: bool = False,
 ) -> tuple[list[SearchHit], int]:
     """페이지와 메모의 ID를 정렬하고 요청 범위에 해당하는 본문만 가져온다."""
-    params = {"limit": limit, "offset": (page - 1) * limit, "pattern": _like_pattern(query)}
+    params = {"limit": limit + int(group_documents), "offset": offset, "pattern": _like_pattern(query)}
     subject_filter = ""
     if subject_id is not None:
         subject_filter = " AND d.subject_id = :subject_id"
@@ -75,6 +76,8 @@ def search_pages(
         condition = r"p.text LIKE :pattern ESCAPE '\' OR p.ocr_text LIKE :pattern ESCAPE '\'"
         rank = "0"
 
+    # 한 자료의 최고 순위로 묶음을 정렬하고, 묶음 안에서는 기존 순위를 유지한다.
+    score = "min(score) OVER (PARTITION BY document_id)" if group_documents else "score"
     sql = rf"""
         WITH matches AS (
             SELECT p.document_id, p.page_number, p.id AS page_id, NULL AS note_id,
@@ -87,8 +90,8 @@ def search_pages(
             FROM notes n JOIN documents d ON d.id = n.document_id
             WHERE n.page_number IS NOT NULL AND n.content LIKE :pattern ESCAPE '\'{subject_filter}
         ), selected AS (
-            SELECT * FROM matches
-            ORDER BY score, week_number, document_id, page_number, note_id
+            SELECT *, {score} AS document_score FROM matches
+            ORDER BY document_score, week_number, document_id, score, page_number, note_id
             LIMIT :limit OFFSET :offset
         )
         SELECT totals.total, m.*, d.filename, d.subject_id, s.name AS subject_name,
@@ -99,9 +102,16 @@ def search_pages(
         LEFT JOIN subjects s ON s.id = d.subject_id
         LEFT JOIN pages p ON p.id = m.page_id
         LEFT JOIN notes n ON n.id = m.note_id
-        ORDER BY m.score, m.week_number, m.document_id, m.page_number, m.note_id
+        ORDER BY m.document_score, m.week_number, m.document_id, m.score, m.page_number, m.note_id
     """
     rows = session.execute(text(sql), params).all()
+    if group_documents and len(rows) > limit:
+        # 한 건을 미리 읽어 마지막 자료가 잘리면 통째로 다음 요청으로 넘긴다.
+        # 첫 자료만으로 상한을 넘는 경우에는 상한만큼 반환해 계속 진행한다.
+        following = rows.pop()
+        if rows[0].document_id != following.document_id:
+            while rows[-1].document_id == following.document_id:
+                rows.pop()
     hits = []
     for row in rows:
         if row.document_id is None:

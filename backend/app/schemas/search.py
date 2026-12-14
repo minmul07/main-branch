@@ -20,6 +20,6 @@ class SearchResult(BaseModel):
 
 class SearchResponse(BaseModel):
     items: list[SearchResult]
-    page: int
+    page: int | None
     total: int
     has_next: bool
