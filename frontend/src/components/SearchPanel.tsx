@@ -1,10 +1,16 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { Icon, StudyArt } from './StudyArt'
+import { Icon } from './StudyArt'
 import { searchPages } from '../searchApi'
-import type { SearchResult } from '../types'
+import type { SearchResponse, SearchResult } from '../types'
 
-type SearchPanelProps = { onSelect: (result: SearchResult) => void }
+export type SearchSnapshot = {
+  id: string
+  input: string
+  response: SearchResponse
+  expanded: Set<number>
+  scrollTop: number
+}
 type SearchState = 'idle' | 'loading' | 'ready' | 'error'
 
 function highlight(text: string, query: string) {
@@ -14,6 +20,7 @@ function highlight(text: string, query: string) {
   return <>{text.slice(0, index)}<mark>{text.slice(index, end)}</mark>{text.slice(end)}</>
 }
 
+const labels = { pdf: 'PDF', ocr: 'OCR', note: '메모' }
 const PREVIEW_SIZE = 3
 
 function groupByDocument(results: SearchResult[]) {
@@ -27,15 +34,24 @@ function groupByDocument(results: SearchResult[]) {
   return groups
 }
 
-function DocumentResults({ pages, query, onSelect }: SearchPanelProps & { pages: SearchResult[], query: string }) {
-  const [expanded, setExpanded] = useState(false)
+type DocumentResultsProps = {
+  pages: SearchResult[]
+  query: string
+  expanded: boolean
+  onToggle: () => void
+  onSelect: (result: SearchResult) => void
+}
+
+function DocumentResults({ pages, query, expanded, onToggle, onSelect }: DocumentResultsProps) {
+  const wasExpanded = useRef(expanded)
   const firstExtra = useRef<HTMLButtonElement>(null)
   const doc = pages[0]
   const toggleLabel = expanded ? '접기' : `${pages.length - PREVIEW_SIZE}건 더 보기`
   const visible = expanded ? pages : pages.slice(0, PREVIEW_SIZE)
 
   useEffect(() => {
-    if (expanded) firstExtra.current?.focus()
+    if (expanded && !wasExpanded.current) firstExtra.current?.focus()
+    wasExpanded.current = expanded
   }, [expanded])
 
   return (
@@ -50,15 +66,15 @@ function DocumentResults({ pages, query, onSelect }: SearchPanelProps & { pages:
       </header>
       {visible.map((result, index) => (
         <button
-          key={result.page_id}
+          key={result.note_id === null ? `page-${result.page_id}` : `note-${result.note_id}`}
           ref={index === PREVIEW_SIZE ? firstExtra : undefined}
           type="button"
           className="search-result"
-          aria-label={`${result.page_number}페이지 · ${result.snippet} · ${doc.filename}`}
+          aria-label={`${result.page_number}페이지 · ${labels[result.source]} · ${result.snippet} · ${doc.filename}`}
           onClick={() => onSelect(result)}
         >
           <span className="search-result-page">{result.page_number}페이지</span>
-          <span className="search-result-snippet">{highlight(result.snippet, query)}</span>
+          <span className="search-result-snippet">{highlight(result.snippet, query.replace(/\s+/g, ' '))}</span>
           <Icon name="right" />
         </button>
       ))}
@@ -68,7 +84,7 @@ function DocumentResults({ pages, query, onSelect }: SearchPanelProps & { pages:
           className="search-more"
           aria-expanded={expanded}
           aria-label={`${toggleLabel} · ${doc.filename}`}
-          onClick={() => setExpanded(!expanded)}
+          onClick={onToggle}
         >
           {toggleLabel}
           <Icon name="right" />
@@ -78,91 +94,178 @@ function DocumentResults({ pages, query, onSelect }: SearchPanelProps & { pages:
   )
 }
 
-export default function SearchPanel({ onSelect }: SearchPanelProps) {
-  const [input, setInput] = useState('')
-  const [submitted, setSubmitted] = useState('')
-  const [state, setState] = useState<SearchState>('idle')
-  const [results, setResults] = useState<SearchResult[]>([])
+type PanelProps = {
+  onSelect: (result: SearchResult, snapshot: SearchSnapshot) => void
+  onBack?: () => void
+  restored?: SearchSnapshot | null
+  initialQuery?: string
+  onSearch?: (query: string) => void
+}
+
+export default function SearchPanel({ initialQuery = '', restored, onBack, onSearch, onSelect }: PanelProps) {
+  const [input, setInput] = useState(restored?.input ?? initialQuery)
+  const [expanded, setExpanded] = useState(() => restored?.expanded ?? new Set<number>())
+  const [submitted, setSubmitted] = useState(initialQuery)
+  const [state, setState] = useState<SearchState>(restored ? 'ready' : initialQuery ? 'loading' : 'idle')
+  const [response, setResponse] = useState<SearchResponse | null>(restored?.response ?? null)
+  const results = response?.items ?? []
   const groups = groupByDocument(results)
   const [emptyQuery, setEmptyQuery] = useState(false)
-  // 늦게 도착한 이전 검색 결과가 최신 결과를 덮어쓰지 않도록 요청 번호를 센다.
-  const requestId = useRef(0)
+  const request = useRef<AbortController | null>(null)
+  const sentinel = useRef<HTMLDivElement>(null)
+
+  function toggle(id: number) {
+    setExpanded(previous => {
+      const next = new Set(previous)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  function select(result: SearchResult) {
+    if (!response) return
+    onSelect(result, {
+      id: crypto.randomUUID(), input, response, expanded,
+      scrollTop: document.documentElement.scrollTop,
+    })
+  }
 
   function clear() {
-    requestId.current++
+    setExpanded(new Set())
+    request.current?.abort()
     setInput('')
+    setResponse(null)
     setState('idle')
     setEmptyQuery(false)
+    if (initialQuery) onSearch?.('')
   }
 
-  async function run(query: string) {
-    const id = ++requestId.current
+  function run(query: string, offset = 0) {
+    if (!offset) {
+      setExpanded(new Set())
+      setResponse(null)
+    }
     setSubmitted(query)
     setState('loading')
+    void load(query, offset)
+  }
+
+  async function load(query: string, offset: number) {
+    request.current?.abort()
+    const controller = new AbortController()
+    request.current = controller
     try {
-      const items = await searchPages(query)
-      if (id !== requestId.current) return
-      setResults(items)
+      const batch = await searchPages(query, offset, controller.signal)
+      if (controller.signal.aborted) return
+      setResponse(previous => offset && previous
+        ? { ...batch, items: [...previous.items, ...batch.items] }
+        : batch)
       setState('ready')
     } catch {
-      if (id !== requestId.current) return
-      setState('error')
+      if (!controller.signal.aborted) setState('error')
     }
   }
+
+  useLayoutEffect(() => {
+    if (restored) document.documentElement.scrollTop = restored.scrollTop
+  }, [restored])
+
+  useEffect(() => {
+    if (initialQuery && !restored) void load(initialQuery, 0)
+    return () => request.current?.abort()
+  }, [initialQuery, restored])
+
+  useEffect(() => {
+    const target = sentinel.current
+    if (!target || state !== 'ready' || !response?.has_next) return
+    let active = true
+    const observer = new IntersectionObserver(entries => {
+      if (!active || !entries.some(entry => entry.isIntersecting)) return
+      active = false
+      observer.disconnect()
+      run(submitted, response.items.length)
+    }, { rootMargin: '0px 0px 320px 0px' })
+    observer.observe(target)
+    return () => {
+      active = false
+      observer.disconnect()
+    }
+  }, [state, response, submitted])
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const query = input.trim()
     if (!query) {
-      requestId.current++
+      request.current?.abort()
       setEmptyQuery(true)
-      setResults([])
+      setResponse(null)
       setState('idle')
       return
     }
     setEmptyQuery(false)
-    void run(query)
+    if (onSearch && query !== initialQuery) onSearch(query)
+    else run(query)
   }
 
   return (
     <section className="search-panel" aria-label="자료 검색">
-      <div className="search-banner">
-        <StudyArt />
-        <h2>강의자료 검색</h2>
+      <div className="search-toolbar">
         <form className="search-form" role="search" onSubmit={submit}>
-          <Icon name="search" />
           <input
             type="search"
             aria-label="검색어"
-            placeholder="모든 수업의 PDF에서 검색"
+            placeholder="모든 수업의 PDF와 메모에서 검색"
             maxLength={100}
             value={input}
-            onChange={(event) => event.target.value ? setInput(event.target.value) : clear()}
+            onChange={(event) => setInput(event.target.value)}
             onKeyDown={(event) => { if (event.key === 'Escape') clear() }}
           />
-          <button type="submit" disabled={state === 'loading'}>검색</button>
+          {(input || state !== 'idle' || emptyQuery) && (
+            <button type="button" aria-label="검색 초기화" onClick={clear}><Icon name="close" /></button>
+          )}
+          <button type="submit" aria-label="검색" disabled={state === 'loading' && !response}>
+            <Icon name="search" />
+          </button>
         </form>
+        {onBack && (
+          <button type="button" className="search-back" onClick={onBack}>
+            <Icon name="arrow" />내 수업 목록으로 돌아가기
+          </button>
+        )}
       </div>
       {state !== 'idle' && (
         <div className="result-heading">
-          <strong>검색 결과{state === 'ready' && <span>PDF {groups.size}개 · {results.length}건</span>}</strong>
-          <button type="button" onClick={clear}><Icon name="close" />결과 닫기</button>
+          <strong>
+            검색 결과
+            {response && (
+              <span>
+                PDF {groups.size}개 · {results.length}건
+                {response.total > results.length && ` / 전체 ${response.total}건`}
+              </span>
+            )}
+          </strong>
         </div>
       )}
       {emptyQuery && <p role="alert">검색어를 입력하세요.</p>}
-      {state === 'loading' && <p role="status">검색 중...</p>}
-      {state === 'error' && (
-        <div role="alert">
-          검색하지 못했습니다. <button type="button" onClick={() => { void run(submitted) }}>다시 시도</button>
-        </div>
-      )}
-      {state === 'ready' && results.length === 0 && <p>“{submitted}”에 대한 결과가 없습니다.</p>}
-      {state === 'ready' && results.length > 0 && (
+      {response?.total === 0 && <p>“{submitted}”에 대한 결과가 없습니다.</p>}
+      {results.length > 0 && (
         <ul className="search-results" aria-label={`“${submitted}” 검색 결과`}>
           {Array.from(groups, ([id, pages]) => (
-            <DocumentResults key={id} pages={pages} query={submitted} onSelect={onSelect} />
+            <DocumentResults
+              key={id} pages={pages} query={submitted} expanded={expanded.has(id)}
+              onToggle={() => toggle(id)} onSelect={select}
+            />
           ))}
         </ul>
+      )}
+      {state === 'ready' && response?.has_next && <div ref={sentinel} aria-hidden="true" />}
+      {state === 'loading' && <p role="status">{response ? '결과를 더 불러오는 중...' : '검색 중...'}</p>}
+      {state === 'error' && (
+        <div role="alert">
+          {response ? '추가 결과를 불러오지 못했습니다.' : '검색하지 못했습니다.'}
+          <button type="button" onClick={() => run(submitted, results.length)}>다시 시도</button>
+        </div>
       )}
     </section>
   )

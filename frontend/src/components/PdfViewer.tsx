@@ -145,12 +145,13 @@ type ViewerProps = {
   prepareResize?: React.RefObject<(() => void) | null>
   showNotes?: boolean
   initialPage?: number
+  initialNoteId?: number | null
   initialNotesOpen?: boolean
   onReadingChange?: (page: number, notesOpen: boolean) => void
 }
 
 export default function PdfViewer({
-  documentId, listButton, prepareResize, showNotes = false, initialPage, initialNotesOpen = initialPage !== undefined, onReadingChange,
+  documentId, listButton, prepareResize, showNotes = false, initialPage, initialNoteId, initialNotesOpen = initialPage !== undefined, onReadingChange,
 }: ViewerProps) {
   const [focused, setFocused] = useState(false)
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null)
@@ -338,6 +339,18 @@ export default function PdfViewer({
   useLayoutEffect(() => {
     if (notesRequest && sizeKnown) runNotesRequest(notesRequest.page)
   }, [notesRequest, pdf, sizeKnown])
+
+  const pendingNote = useRef(initialNoteId)
+  useEffect(() => {
+    if (!pendingNote.current || !sizeKnown || notes.state !== 'ready') return
+    if (!memoOpen || pageNumber !== (initialPage ?? 1)) return
+    const group = document.getElementById(compact ? `${notesId}-sheet-group` : `${notesId}-page-${pageNumber}`)
+    const item = group?.querySelector<HTMLElement>(`[data-note-id="${pendingNote.current}"]`)
+    if (!item) return
+    pendingNote.current = null
+    item.focus({ preventScroll: true })
+    item.scrollIntoView?.({ block: 'nearest' })
+  }, [sizeKnown, notes.state, memoOpen, pageNumber, initialPage, compact, notesId])
 
   useEffect(() => {
     if (!scrollArea) return

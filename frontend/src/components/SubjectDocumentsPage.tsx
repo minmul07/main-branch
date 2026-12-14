@@ -18,6 +18,7 @@ type SubjectDocumentsPageProps = {
   subject: Subject
   selectedDocumentId: number | null
   initialPage?: number
+  initialNoteId?: number | null
   initialNotesOpen?: boolean
   onBack: () => void
   onSelectDocument: (documentId: number | null, replace?: boolean) => void
@@ -27,6 +28,7 @@ function SubjectDocumentsPage({
   subject,
   selectedDocumentId,
   initialPage,
+  initialNoteId,
   initialNotesOpen = false,
   onBack,
   onSelectDocument,
@@ -263,6 +265,7 @@ function SubjectDocumentsPage({
                   showNotes
                   initialPage={initialPage}
                   initialNotesOpen={initialNotesOpen}
+                  initialNoteId={initialNoteId}
                   onReadingChange={(page, open) => rememberReading(subject.id, selectedDocument.id, page, open)}
                 />
               </Suspense>

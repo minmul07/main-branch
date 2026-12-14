@@ -214,7 +214,7 @@ Subject
 
 ## 검색 색인 (#32)
 
-페이지 텍스트를 SQLite FTS5로 색인해 `GET /search`가 페이지 단위로 결과를 돌려준다. 색인은 `backend/app/services/search_index.py`, 조회는 `backend/app/repositories/search.py`와 `backend/app/routers/search.py`가 맡는다.
+페이지 텍스트를 SQLite FTS5로 색인해 `GET /search`가 페이지와 메모를 함께 반환한다. 메모는 `pages` 행이 없어도 찾도록 `notes`에서 직접 읽는다. 두 조회의 ID를 `UNION ALL`로 합쳐 한 SQL 문에서 전체 건수와 정렬된 범위를 구한 뒤 해당 본문만 가져온다. PDF 묶음 조회는 자료별 최소 BM25 값을 윈도 함수로 구하고 상한보다 한 건 더 읽어 마지막 자료가 중간에 잘리는지 판단한다. 별도 메모 색인이나 스키마 변경은 없다. 색인은 `backend/app/services/search_index.py`, 조회는 `backend/app/repositories/search.py`와 `backend/app/routers/search.py`가 맡는다.
 
 | 항목 | 내용 |
 | --- | --- |

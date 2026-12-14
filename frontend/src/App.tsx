@@ -6,7 +6,7 @@ import SubjectCreateForm from './components/SubjectCreateForm'
 import SubjectDocumentsPage from './components/SubjectDocumentsPage'
 import DeleteDialog from './components/DeleteDialog'
 import { Brand, Icon } from './components/StudyArt'
-import SearchPanel from './components/SearchPanel'
+import SearchPanel, { type SearchSnapshot } from './components/SearchPanel'
 
 function App() {
   const [subjects, setSubjects] = useState<Subject[]>([])
@@ -15,6 +15,7 @@ function App() {
   const [adding, setAdding] = useState(false)
   const [openMenuId, setOpenMenuId] = useState<number | null>(null)
   const [route, setRoute] = useState(readRoute)
+  const [savedSearch, setSavedSearch] = useState<SearchSnapshot | null>(null)
   const activeId = route.subjectId
   const addRef = useRef<HTMLButtonElement | null>(null)
   const [deleting, setDeleting] = useState<Subject | null>(null)
@@ -55,12 +56,13 @@ function App() {
     return () => document.removeEventListener('click', closeOutside)
   }, [openMenuId])
   useEffect(() => {
-    if (!active) document.title = 'Folio · 내 수업'
-  }, [active])
+    if (!active) document.title = route.searchQuery === null ? 'Folio · 내 수업' : 'Folio · 강의자료 검색'
+  }, [active, route.searchQuery])
 
-  function navigate(path: string, { replace = false, notesOpen = false } = {}) {
-    if (replace) window.history.replaceState({ notesOpen }, '', path)
-    else window.history.pushState({ notesOpen }, '', path)
+  function navigate(path: string, options: { replace?: boolean; notesOpen?: boolean; noteId?: number | null } = {}) {
+    const { replace = false, notesOpen = false, noteId = null } = options
+    if (replace) window.history.replaceState({ notesOpen, noteId }, '', path)
+    else window.history.pushState({ notesOpen, noteId }, '', path)
     setRoute(readRoute())
     setOpenMenuId(null)
     setDeleting(null)
@@ -80,14 +82,32 @@ function App() {
     setAdding(false)
     navigate(subjectPath(subject.id))
   }
-  function openResult(result: SearchResult) {
-    // 검색으로 바로 연 PDF도 뒤로 가면 같은 과목의 목록을 거친다.
-    window.history.pushState({}, '', subjectPath(result.subject_id))
-    navigate(documentPath(result.subject_id, result.document_id, result.page_number), { notesOpen: true })
+  function openSearch(query: string) {
+    navigate(query ? `/search?${new URLSearchParams({ q: query })}` : '/search', { replace: !query })
+    document.documentElement.scrollTop = 0
+  }
+  function openResult(result: SearchResult, snapshot: SearchSnapshot) {
+    // 결과 본문은 메모리에만 두고 방문 기록에는 복원할 항목의 키만 남긴다.
+    window.history.replaceState({ ...window.history.state, searchId: snapshot.id }, '')
+    setSavedSearch(snapshot)
+    navigate(documentPath(result.subject_id, result.document_id, result.page_number), { notesOpen: true, noteId: result.note_id })
   }
   return <main className={`notebooks${state === 'ready' && activeId !== null && active ? ' notebooks-subject' : ''}`}>
     {state === 'loading' ? <p role="status">과목을 불러오는 중입니다.</p> : state === 'error' ?
       <section role="alert"><p>과목을 불러오지 못했습니다.</p><button type="button" onClick={() => { setState('loading'); setAttempt((n) => n + 1) }}>다시 시도</button></section> :
+      route.searchQuery !== null ? <>
+        <header className="library-header">
+          <button className="brand-home" type="button" aria-label="Folio 홈" onClick={() => navigate('/')}><Brand /></button>
+        </header>
+        <SearchPanel
+          key={route.searchQuery}
+          initialQuery={route.searchQuery}
+          restored={savedSearch?.id === route.searchId ? savedSearch : null}
+          onBack={() => navigate('/')}
+          onSearch={openSearch}
+          onSelect={openResult}
+        />
+      </> :
       activeId !== null ? active ?
         <SubjectDocumentsPage
           key={active.id}
@@ -95,6 +115,7 @@ function App() {
           selectedDocumentId={route.documentId}
           initialPage={route.initialPage}
           initialNotesOpen={route.notesOpen}
+          initialNoteId={route.noteId}
           onBack={() => navigate('/')}
           onSelectDocument={(id, replace) => navigate(id === null ? subjectPath(active.id) : documentPath(active.id, id), { replace })}
         /> :
@@ -102,9 +123,9 @@ function App() {
       <>
         <header className="library-header">
           <Brand />
-          <span><Icon name="file" />전체 자료 {subjects.reduce((sum, subject) => sum + subject.document_count, 0)}개</span>
+          <span className="library-total"><Icon name="file" />전체 자료 {subjects.reduce((sum, subject) => sum + subject.document_count, 0)}개</span>
         </header>
-        <SearchPanel onSelect={openResult} />
+        <SearchPanel onSearch={openSearch} onSelect={openResult} />
         <header className="notebooks-header"><h1>내 수업</h1><span className="count">{subjects.length}</span><button ref={addRef} className="new-notebook" type="button" aria-expanded={adding} aria-controls="add-subject" onClick={() => setAdding(true)}><Icon name="plus" />수업 추가</button></header>
         {adding && <SubjectCreateForm onClose={() => setAdding(false)} onCreateSubject={create} returnFocusRef={addRef} />}
         {deleting && <DeleteDialog kind="subjects" id={deleting.id} name={deleting.name} documentCount={deleting.document_count} returnFocusRef={deleteFocus} onClose={() => setDeleting(null)} onDeleted={() => setSubjects((items) => items.filter((item) => item.id !== deleting.id))} onRefresh={refreshSubjects} />}

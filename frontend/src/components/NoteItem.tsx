@@ -89,7 +89,7 @@ export default function NoteItem({ note, busy, edit, onEdit, onSave, onDelete }:
   }
 
   return (
-    <li className="note-item">
+    <li className="note-item" data-note-id={note.id} tabIndex={-1}>
       {editing ? (
         <form className="note-item-editor" onSubmit={save} onKeyDown={(event) => {
           if (event.nativeEvent.isComposing || busy) return
