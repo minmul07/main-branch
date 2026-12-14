@@ -6,7 +6,7 @@ import SubjectCreateForm from './components/SubjectCreateForm'
 import SubjectDocumentsPage from './components/SubjectDocumentsPage'
 import DeleteDialog from './components/DeleteDialog'
 import { Brand, Icon } from './components/StudyArt'
-import SearchPanel from './components/SearchPanel'
+import SearchPanel, { type SearchSnapshot } from './components/SearchPanel'
 
 function App() {
   const [subjects, setSubjects] = useState<Subject[]>([])
@@ -15,6 +15,7 @@ function App() {
   const [adding, setAdding] = useState(false)
   const [openMenuId, setOpenMenuId] = useState<number | null>(null)
   const [route, setRoute] = useState(readRoute)
+  const [savedSearch, setSavedSearch] = useState<SearchSnapshot | null>(null)
   const activeId = route.subjectId
   const addRef = useRef<HTMLButtonElement | null>(null)
   const [deleting, setDeleting] = useState<Subject | null>(null)
@@ -85,20 +86,25 @@ function App() {
     navigate(query ? `/search?${new URLSearchParams({ q: query })}` : '/search', { replace: !query })
     document.documentElement.scrollTop = 0
   }
-  function openResult(result: SearchResult) {
+  function openResult(result: SearchResult, snapshot: SearchSnapshot) {
+    // 결과 본문은 메모리에만 두고 방문 기록에는 복원할 항목의 키만 남긴다.
+    window.history.replaceState({ ...window.history.state, searchId: snapshot.id }, '')
+    setSavedSearch(snapshot)
     navigate(documentPath(result.subject_id, result.document_id, result.page_number), { notesOpen: true, noteId: result.note_id })
   }
   return <main className={`notebooks${state === 'ready' && activeId !== null && active ? ' notebooks-subject' : ''}`}>
     {state === 'loading' ? <p role="status">과목을 불러오는 중입니다.</p> : state === 'error' ?
       <section role="alert"><p>과목을 불러오지 못했습니다.</p><button type="button" onClick={() => { setState('loading'); setAttempt((n) => n + 1) }}>다시 시도</button></section> :
       route.searchQuery !== null ? <>
-        <header className="library-header">
-          <Brand />
-          <button className="search-back" onClick={() => navigate('/')}>
-            <Icon name="arrow" />내 수업 목록으로 돌아가기
-          </button>
-        </header>
-        <SearchPanel key={route.searchQuery} initialQuery={route.searchQuery} onSearch={openSearch} onSelect={openResult} />
+        <header className="library-header"><Brand /></header>
+        <SearchPanel
+          key={route.searchQuery}
+          initialQuery={route.searchQuery}
+          restored={savedSearch?.id === route.searchId ? savedSearch : null}
+          onBack={() => navigate('/')}
+          onSearch={openSearch}
+          onSelect={openResult}
+        />
       </> :
       activeId !== null ? active ?
         <SubjectDocumentsPage

@@ -104,11 +104,59 @@ test('a search link replaces the library and provides a return button', async ()
   render(<App />)
   await screen.findByRole('list', { name: '“linked” 검색 결과' })
   expect(screen.queryByRole('list', { name: '과목 목록' })).toBeNull()
+  expect(screen.queryByRole('heading', { name: '강의자료 검색' })).toBeNull()
+  expect(screen.getByRole('region', { name: '자료 검색' }).contains(
+    screen.getByRole('button', { name: '내 수업 목록으로 돌아가기' }),
+  )).toBe(true)
   expect(screen.getByRole<HTMLInputElement>('searchbox').value).toBe('linked')
   fireEvent.click(screen.getByRole('button', { name: '내 수업 목록으로 돌아가기' }))
   expect(window.location.pathname).toBe('/')
   expect(screen.getByRole('list', { name: '과목 목록' })).toBeTruthy()
   expect(screen.queryByText('검색 결과')).toBeNull()
+})
+
+test('Back restores loaded batches, expanded documents and scroll without repeating the search', async () => {
+  let intersect!: (entries: { isIntersecting: boolean }[]) => void
+  vi.stubGlobal('IntersectionObserver', class {
+    constructor(callback: typeof intersect) { intersect = callback }
+    observe = vi.fn()
+    disconnect = vi.fn()
+  })
+  const results = docs.flatMap(doc => Array.from({ length: 5 }, (_, i) => ({
+    ...hit, document_id: doc.id, filename: doc.filename, page_number: i + 1,
+    source: 'pdf', note_id: null, page_id: doc.id * 10 + i,
+  })))
+  const search = vi.fn((url: string) => {
+    const offset = Number(new URL(url).searchParams.get('offset'))
+    return ok({ items: results.slice(offset, offset + 5), page: null, total: 10, has_next: !offset })
+  })
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url.includes('/search')) return search(url)
+    return ok(url.includes('/documents?') ? docs : subjects)
+  }))
+  try {
+    window.history.replaceState({}, '', '/search?q=linked')
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: '2건 더 보기 · week1.pdf' }))
+    act(() => intersect([{ isIntersecting: true }]))
+    fireEvent.click(await screen.findByRole('button', { name: '2건 더 보기 · other.pdf' }))
+    document.documentElement.scrollTop = 875
+    fireEvent.click(screen.getByRole('button', { name: /5페이지 .*week1.pdf/ }))
+    await screen.findByTestId('viewer')
+    document.documentElement.scrollTop = 0
+    await traverse('back')
+    expect(await screen.findByText('PDF 2개 · 10건')).toBeTruthy()
+    expect(screen.getAllByRole('button', { name: /^접기 ·/ })).toHaveLength(2)
+    expect(document.documentElement.scrollTop).toBe(875)
+    expect(search).toHaveBeenCalledTimes(2)
+    fireEvent.click(screen.getByRole('button', { name: '검색' }))
+    await screen.findByText('PDF 1개 · 5건 / 전체 10건')
+    expect(screen.queryByRole('button', { name: /^접기 ·/ })).toBeNull()
+    expect(search).toHaveBeenCalledTimes(3)
+  } finally {
+    document.documentElement.scrollTop = 0
+    vi.unstubAllGlobals()
+  }
 })
 
 test('search restores the query on Back and restores the hit and notes on Forward', async () => {

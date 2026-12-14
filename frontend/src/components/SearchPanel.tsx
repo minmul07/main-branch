@@ -1,10 +1,16 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Icon, StudyArt } from './StudyArt'
 import { searchPages } from '../searchApi'
 import type { SearchResponse, SearchResult } from '../types'
 
-type SearchPanelProps = { onSelect: (result: SearchResult) => void }
+export type SearchSnapshot = {
+  id: string
+  input: string
+  response: SearchResponse
+  expanded: Set<number>
+  scrollTop: number
+}
 type SearchState = 'idle' | 'loading' | 'ready' | 'error'
 
 function highlight(text: string, query: string) {
@@ -28,15 +34,24 @@ function groupByDocument(results: SearchResult[]) {
   return groups
 }
 
-function DocumentResults({ pages, query, onSelect }: SearchPanelProps & { pages: SearchResult[], query: string }) {
-  const [expanded, setExpanded] = useState(false)
+type DocumentResultsProps = {
+  pages: SearchResult[]
+  query: string
+  expanded: boolean
+  onToggle: () => void
+  onSelect: (result: SearchResult) => void
+}
+
+function DocumentResults({ pages, query, expanded, onToggle, onSelect }: DocumentResultsProps) {
+  const wasExpanded = useRef(expanded)
   const firstExtra = useRef<HTMLButtonElement>(null)
   const doc = pages[0]
   const toggleLabel = expanded ? '접기' : `${pages.length - PREVIEW_SIZE}건 더 보기`
   const visible = expanded ? pages : pages.slice(0, PREVIEW_SIZE)
 
   useEffect(() => {
-    if (expanded) firstExtra.current?.focus()
+    if (expanded && !wasExpanded.current) firstExtra.current?.focus()
+    wasExpanded.current = expanded
   }, [expanded])
 
   return (
@@ -69,7 +84,7 @@ function DocumentResults({ pages, query, onSelect }: SearchPanelProps & { pages:
           className="search-more"
           aria-expanded={expanded}
           aria-label={`${toggleLabel} · ${doc.filename}`}
-          onClick={() => setExpanded(!expanded)}
+          onClick={onToggle}
         >
           {toggleLabel}
           <Icon name="right" />
@@ -79,23 +94,45 @@ function DocumentResults({ pages, query, onSelect }: SearchPanelProps & { pages:
   )
 }
 
-type PanelProps = SearchPanelProps & {
+type PanelProps = {
+  onSelect: (result: SearchResult, snapshot: SearchSnapshot) => void
+  onBack?: () => void
+  restored?: SearchSnapshot | null
   initialQuery?: string
   onSearch?: (query: string) => void
 }
 
-export default function SearchPanel({ initialQuery = '', onSearch, onSelect }: PanelProps) {
-  const [input, setInput] = useState(initialQuery)
+export default function SearchPanel({ initialQuery = '', restored, onBack, onSearch, onSelect }: PanelProps) {
+  const [input, setInput] = useState(restored?.input ?? initialQuery)
+  const [expanded, setExpanded] = useState(() => restored?.expanded ?? new Set<number>())
   const [submitted, setSubmitted] = useState(initialQuery)
-  const [state, setState] = useState<SearchState>(initialQuery ? 'loading' : 'idle')
-  const [response, setResponse] = useState<SearchResponse | null>(null)
+  const [state, setState] = useState<SearchState>(restored ? 'ready' : initialQuery ? 'loading' : 'idle')
+  const [response, setResponse] = useState<SearchResponse | null>(restored?.response ?? null)
   const results = response?.items ?? []
   const groups = groupByDocument(results)
   const [emptyQuery, setEmptyQuery] = useState(false)
   const request = useRef<AbortController | null>(null)
   const sentinel = useRef<HTMLDivElement>(null)
 
+  function toggle(id: number) {
+    setExpanded(previous => {
+      const next = new Set(previous)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  function select(result: SearchResult) {
+    if (!response) return
+    onSelect(result, {
+      id: crypto.randomUUID(), input, response, expanded,
+      scrollTop: document.documentElement.scrollTop,
+    })
+  }
+
   function clear() {
+    setExpanded(new Set())
     request.current?.abort()
     setInput('')
     setResponse(null)
@@ -105,7 +142,10 @@ export default function SearchPanel({ initialQuery = '', onSearch, onSelect }: P
   }
 
   function run(query: string, offset = 0) {
-    if (!offset) setResponse(null)
+    if (!offset) {
+      setExpanded(new Set())
+      setResponse(null)
+    }
     setSubmitted(query)
     setState('loading')
     void load(query, offset)
@@ -127,10 +167,14 @@ export default function SearchPanel({ initialQuery = '', onSearch, onSelect }: P
     }
   }
 
+  useLayoutEffect(() => {
+    if (restored) document.documentElement.scrollTop = restored.scrollTop
+  }, [restored])
+
   useEffect(() => {
-    if (initialQuery) void load(initialQuery, 0)
+    if (initialQuery && !restored) void load(initialQuery, 0)
     return () => request.current?.abort()
-  }, [initialQuery])
+  }, [initialQuery, restored])
 
   useEffect(() => {
     const target = sentinel.current
@@ -166,9 +210,8 @@ export default function SearchPanel({ initialQuery = '', onSearch, onSelect }: P
 
   return (
     <section className="search-panel" aria-label="자료 검색">
-      <div className="search-banner">
-        <StudyArt />
-        <h2>강의자료 검색</h2>
+      <div className={onBack ? 'search-toolbar' : 'search-banner'}>
+        {!onBack && <><StudyArt /><h2>강의자료 검색</h2></>}
         <form className="search-form" role="search" onSubmit={submit}>
           <Icon name="search" />
           <input
@@ -183,6 +226,11 @@ export default function SearchPanel({ initialQuery = '', onSearch, onSelect }: P
           <button type="submit" disabled={state === 'loading' && !response}>검색</button>
         </form>
       </div>
+      {onBack && (
+        <button type="button" className="search-back" onClick={onBack}>
+          <Icon name="arrow" />내 수업 목록으로 돌아가기
+        </button>
+      )}
       {state !== 'idle' && (
         <div className="result-heading">
           <strong>
@@ -202,7 +250,10 @@ export default function SearchPanel({ initialQuery = '', onSearch, onSelect }: P
       {results.length > 0 && (
         <ul className="search-results" aria-label={`“${submitted}” 검색 결과`}>
           {Array.from(groups, ([id, pages]) => (
-            <DocumentResults key={id} pages={pages} query={submitted} onSelect={onSelect} />
+            <DocumentResults
+              key={id} pages={pages} query={submitted} expanded={expanded.has(id)}
+              onToggle={() => toggle(id)} onSelect={select}
+            />
           ))}
         </ul>
       )}

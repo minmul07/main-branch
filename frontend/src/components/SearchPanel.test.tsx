@@ -85,7 +85,7 @@ test('expands one PDF, focuses the next match and opens the exact page', async (
   expect(more.getAttribute('aria-expanded')).toBe('true')
   expect(document.activeElement).toBe(screen.getByText('4페이지').closest('button'))
   fireEvent.click(screen.getByText('5페이지'))
-  expect(onSelect).toHaveBeenCalledWith(pages[4])
+  expect(onSelect).toHaveBeenCalledWith(pages[4], expect.any(Object))
   fireEvent.click(screen.getByRole('button', { name: '접기 · week1.pdf' }))
   expect(screen.queryByText('4페이지')).toBeNull()
   expect(more.getAttribute('aria-expanded')).toBe('false')
@@ -146,7 +146,7 @@ test('loads near the bottom once, retries at the same offset and preserves expan
   await screen.findByText('PDF 2개 · 52건')
   expect(screen.getAllByRole('listitem')).toHaveLength(2)
   fireEvent.click(screen.getByRole('button', { name: /메모 · linked 50 ·/ }))
-  expect(select).toHaveBeenCalledWith(notes[50])
+  expect(select).toHaveBeenCalledWith(notes[50], expect.any(Object))
   expect(observe).toHaveBeenCalledTimes(2)
   search('new')
   await screen.findByText('PDF 1개 · 1건')
@@ -175,7 +175,7 @@ test('reports the chosen result', async () => {
   search('linked')
   fireEvent.click(await screen.findByRole('button', { name: /week2\.pdf/ }))
   expect(onSelect).toHaveBeenCalledTimes(1)
-  expect(onSelect).toHaveBeenCalledWith(second)
+  expect(onSelect).toHaveBeenCalledWith(second, expect.any(Object))
 })
 
 test('ignores a slower earlier search that finishes after a newer one', async () => {

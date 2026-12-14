@@ -101,8 +101,11 @@ input:focus, textarea:focus { border-color: var(--accent); outline: none; box-sh
 .search-document button:last-child { border-radius: 0 0 13px 13px; }
 .search-document button:focus-visible { outline-offset: -3px; }
 .search-document button:active:enabled { transform: none; }
-.search-back { color: var(--accent); font-size: 14px; padding: 8px 0 8px 8px; }
-.search-back .icon { transform: rotate(180deg); }
+.search-toolbar { margin-top: 24px; }
+.search-toolbar .search-form { width: 100%; border: 1px solid var(--line); }
+.search-back { margin-top: 10px; color: var(--accent); font-size: 14px; padding: 8px 0; }
+.search-back .icon { width: 16px; transform: rotate(180deg); }
+.search-back + .result-heading { margin-top: 8px; }
 .search-result-page { display: flex; flex-wrap: wrap; gap: 2px 6px; color: var(--accent); font-size: 13px; font-variant-numeric: tabular-nums; }
 .search-result-snippet { white-space: normal; overflow-wrap: anywhere; font-weight: 400; color: var(--ink); }
 .search-result .icon { width: 16px; color: #8196a9; transition: transform .16s; }

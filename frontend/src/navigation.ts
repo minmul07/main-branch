@@ -21,6 +21,7 @@ export function readRoute() {
   const page = positiveId(new URLSearchParams(window.location.search).get('page'))
   return {
     subjectId, documentId,
+    searchId: window.history.state?.searchId as string | undefined,
     searchQuery: window.location.pathname === '/search'
       ? new URLSearchParams(window.location.search).get('q')?.trim() ?? ''
       : null,
