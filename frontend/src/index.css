@@ -153,9 +153,7 @@
 .note-item-body { overflow-wrap: anywhere; font-size: 14px; }
 .note-item-menu { margin: -6px -6px -6px 0; }
 .note-item-body { color: #35495a; line-height: 1.75; white-space: pre-wrap; }
-.note-item-editor, .note-item-editor label { display: grid; gap: 6px; font-size: 14px; }
-.note-item-editor { gap: 12px; }
-.note-item-editor label { font-weight: 600; }
+.note-item-editor { display: grid; gap: 12px; font-size: 14px; }
 .page-notes textarea { width: 100%; font-size: 14px; font-weight: 400; }
 .page-notes textarea { line-height: 1.7; min-height: 70px; }
 .page-notes-composer { border-color: #aac5dd; }
