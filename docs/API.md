@@ -211,7 +211,7 @@ DB와 파일시스템은 단일 원자적 트랜잭션이 아니다. commit 이�
 
 `GET /documents/{id}/pages/{page}`는 페이지 메타데이터와 텍스트를 조회하는 계약이다. PDF.js는 원본 PDF를 `GET /documents/{id}/file`에서 읽는다.
 
-메모는 Page 모델이 생기기 전까지 `document_id`와 `page_number`로 연결한다. 메모 응답은 `id`, `document_id`, `page_number`, `content`, `created_at`, `updated_at`을 담고 시각은 UTC다. 없는 자료·페이지(`page_count` 초과)·메모는 404, 잘못된 ID·페이지 번호, 생성·수정 시 `title` 등 미지원 필드, 10,000자를 넘는 본문은 422다. `page_count`를 모르는 자료는 페이지 범위를 확인하지 않는다.
+메모는 Page 모델이 생기기 전까지 `document_id`와 `page_number`로 연결한다. 메모 응답은 `id`, `document_id`, `page_number`, `content`, `created_at`, `updated_at`을 담고 시각은 UTC다. 없는 자료·페이지(`page_count` 초과)·메모는 404, 잘못된 ID·페이지 번호, 생성·수정 시 `title` 등 미지원 필드나 문자열이 아닌 본문은 422다. 본문에 별도 글자 수 제한은 없다. `page_count`를 모르는 자료는 페이지 범위를 확인하지 않는다.
 
 ## 구현 전 합의할 항목
 

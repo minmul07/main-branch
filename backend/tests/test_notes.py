@@ -193,6 +193,19 @@ def test_update_content(
     assert response.json()["content"] == "새 내용"
 
 
+def test_long_note_round_trip(client: TestClient, temp_database_engine: Engine) -> None:
+    url = notes_url(add_document(temp_database_engine), 1)
+    content = "가" * 10001
+    created = client.post(url, json={"content": content})
+    assert created.status_code == 201
+    assert client.get(url).json()[0]["content"] == content
+
+    edited = content + "\n수정"
+    response = client.patch(f"/notes/{created.json()['id']}", json={"content": edited})
+    assert response.status_code == 200
+    assert client.get(url).json()[0]["content"] == edited
+
+
 def test_update_can_clear_content(client: TestClient, temp_database_engine: Engine) -> None:
     document_id = add_document(temp_database_engine)
     created = client.post(notes_url(document_id, 1), json={"content": "지울 내용"}).json()
@@ -284,9 +297,8 @@ def test_invalid_page_number_returns_422(
         {"content": 123},
         {"content": None},
         {"title": "가" * 101},
-        {"content": "가" * 10001},
     ],
-    ids=["title-string", "title-list", "content-int", "content-null", "title-long", "content-long"],
+    ids=["title-string", "title-list", "content-int", "content-null", "title-long"],
 )
 def test_create_note_invalid_payload_returns_422(
     client: TestClient, temp_database_engine: Engine, payload: dict
@@ -307,9 +319,8 @@ def test_create_note_invalid_payload_returns_422(
         {"title": 1},
         {"title": "가" * 101},
         {"content": 1},
-        {"content": "가" * 10001},
     ],
-    ids=["title-empty", "title-blank", "title-int", "title-long", "content-int", "content-long"],
+    ids=["title-empty", "title-blank", "title-int", "title-long", "content-int"],
 )
 def test_update_note_invalid_payload_returns_422(
     client: TestClient, temp_database_engine: Engine, payload: dict

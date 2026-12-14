@@ -145,7 +145,6 @@ export default function PageNotes({ id, page, notes, api, current, variant }: Pr
             aria-label={`${page}페이지 새 메모`}
             placeholder="이 페이지에 메모 남기기"
             value={draft}
-            maxLength={10000}
             rows={variant === 'sheet' ? 3 : 4}
             disabled={adding}
             onChange={(event) => api.setDraft(page, event.target.value)}

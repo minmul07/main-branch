@@ -92,7 +92,7 @@ export default function NoteItem({ note, busy, edit, onEdit, onSave, onDelete }:
             event.currentTarget.requestSubmit()
           }
         }}>
-          <textarea ref={contentInput} aria-label="메모 내용" value={content} maxLength={10000} rows={4} disabled={busy} onChange={(event) => onEdit({ content: event.target.value })} />
+          <textarea ref={contentInput} aria-label="메모 내용" value={content} rows={4} disabled={busy} onChange={(event) => onEdit({ content: event.target.value })} />
           {error && <p role="alert">{error}</p>}
           <div className="note-item-actions">
             <button type="button" disabled={busy} onClick={finishEdit}>취소</button>

@@ -1,18 +1,18 @@
 from datetime import UTC, datetime
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, field_validator
 
 
 class NoteCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    content: str = Field(default="", max_length=10000)
+    content: str = ""
 
 
 class NoteUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    content: str = Field(max_length=10000)
+    content: str
 
 
 class NoteRead(BaseModel):
