@@ -452,6 +452,17 @@ test('keeps a tall visible page current while the next page is outside the viewp
   expect((screen.getByRole('textbox', { name: '페이지 번호' }) as HTMLInputElement).value).toBe('2')
 })
 
+test.each([true, false])('focuses the matching note among several (compact=%s)', async (compact) => {
+  vi.stubGlobal('matchMedia', () => ({ matches: compact, addEventListener: vi.fn(), removeEventListener: vi.fn() }))
+  try {
+    listDocumentNotes.mockResolvedValue([note(1, 2, '첫 메모'), note(2, 2, '검색한 메모')])
+    render(<PdfViewer documentId={7} showNotes initialPage={2} initialNoteId={2} />)
+    await waitFor(() => expect(document.activeElement?.getAttribute('data-note-id')).toBe('2'))
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
 test('opens the notes at the requested initial page', async () => {
   listDocumentNotes.mockResolvedValue([note(1, 2, '핵심 개념')])
   render(<PdfViewer documentId={7} showNotes initialPage={2} />)

@@ -22,6 +22,7 @@ export function readRoute() {
   return {
     subjectId, documentId,
     initialPage: documentId && page ? page : undefined,
+    noteId: positiveId(String(window.history.state?.noteId)),
     notesOpen: window.history.state?.notesOpen === true,
   }
 }
@@ -40,6 +41,6 @@ export function rememberReading(subjectId: number, documentId: number, page: num
   if (page > 1) url.searchParams.set('page', String(page))
   else url.searchParams.delete('page')
   if (url.href !== window.location.href || notesOpen !== current.notesOpen) {
-    window.history.replaceState({ ...window.history.state, notesOpen }, '', url)
+    window.history.replaceState({ ...window.history.state, notesOpen, noteId: null }, '', url)
   }
 }

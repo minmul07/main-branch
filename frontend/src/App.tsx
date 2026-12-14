@@ -58,9 +58,10 @@ function App() {
     if (!active) document.title = 'Folio · 내 수업'
   }, [active])
 
-  function navigate(path: string, { replace = false, notesOpen = false } = {}) {
-    if (replace) window.history.replaceState({ notesOpen }, '', path)
-    else window.history.pushState({ notesOpen }, '', path)
+  function navigate(path: string, options: { replace?: boolean; notesOpen?: boolean; noteId?: number | null } = {}) {
+    const { replace = false, notesOpen = false, noteId = null } = options
+    if (replace) window.history.replaceState({ notesOpen, noteId }, '', path)
+    else window.history.pushState({ notesOpen, noteId }, '', path)
     setRoute(readRoute())
     setOpenMenuId(null)
     setDeleting(null)
@@ -83,7 +84,7 @@ function App() {
   function openResult(result: SearchResult) {
     // 검색으로 바로 연 PDF도 뒤로 가면 같은 과목의 목록을 거친다.
     window.history.pushState({}, '', subjectPath(result.subject_id))
-    navigate(documentPath(result.subject_id, result.document_id, result.page_number), { notesOpen: true })
+    navigate(documentPath(result.subject_id, result.document_id, result.page_number), { notesOpen: true, noteId: result.note_id })
   }
   return <main className={`notebooks${state === 'ready' && activeId !== null && active ? ' notebooks-subject' : ''}`}>
     {state === 'loading' ? <p role="status">과목을 불러오는 중입니다.</p> : state === 'error' ?
@@ -95,6 +96,7 @@ function App() {
           selectedDocumentId={route.documentId}
           initialPage={route.initialPage}
           initialNotesOpen={route.notesOpen}
+          initialNoteId={route.noteId}
           onBack={() => navigate('/')}
           onSelectDocument={(id, replace) => navigate(id === null ? subjectPath(active.id) : documentPath(active.id, id), { replace })}
         /> :

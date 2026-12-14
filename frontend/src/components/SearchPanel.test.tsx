@@ -3,14 +3,16 @@ import { beforeEach, expect, test, vi } from 'vitest'
 import SearchPanel from './SearchPanel'
 import type { SearchResult } from '../types'
 
-const ok = (data: unknown) => ({ ok: true, json: async () => data }) as Response
+const ok = (items: SearchResult[], total = items.length, page = 1) => ({
+  ok: true, json: async () => ({ items, total, page, has_next: total > page * 50 }),
+}) as Response
 const first: SearchResult = {
-  document_id: 4, page_id: 130, page_number: 21, filename: 'week1.pdf',
+  source: 'pdf', note_id: null, document_id: 4, page_id: 130, page_number: 21, filename: 'week1.pdf',
   subject_id: 1, subject_name: '자료구조', week_number: 1,
   snippet: '…DOUBLY LINKED LISTS 1. Before the delete…',
 }
 const second: SearchResult = {
-  document_id: 2, page_id: 3, page_number: 3, filename: 'week2.pdf',
+  source: 'pdf', note_id: null, document_id: 2, page_id: 3, page_number: 3, filename: 'week2.pdf',
   subject_id: 1, subject_name: '자료구조', week_number: 2,
   snippet: '…nodes linked in a row…',
 }
@@ -72,7 +74,7 @@ test('groups interleaved pages by PDF id, preserving rank even for identical fil
 
 test('expands one PDF, focuses the next match and opens the exact page', async () => {
   const pages = [1, 2, 3, 4, 5].map(n => ({ ...first, page_id: 100 + n, page_number: n }))
-  const others = pages.map(p => ({ ...second, page_id: p.page_id + 10, page_number: p.page_number }))
+  const others = pages.map(p => ({ ...second, page_id: 1000 + p.page_number, page_number: p.page_number }))
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(ok([...pages, ...others])))
   const onSelect = vi.fn()
   render(<SearchPanel onSelect={onSelect} />)
@@ -104,6 +106,39 @@ test('shows a message when nothing matches', async () => {
   search('elephant')
   expect(await screen.findByText('“elephant”에 대한 결과가 없습니다.')).toBeTruthy()
   expect(screen.queryByRole('list')).toBeNull()
+  expect(screen.queryByRole('navigation')).toBeNull()
+})
+
+test('paginates combined results and resets the page on submit', async () => {
+  const notes = Array.from({ length: 50 }, (_, i) => ({
+    ...first, source: 'note' as const, page_id: null, note_id: i + 1, snippet: `linked ${i}`,
+  }))
+  const fetchMock = vi.fn()
+    .mockResolvedValueOnce(ok([first, ...notes.slice(0, 49)], 51))
+    .mockResolvedValueOnce(ok([notes[49]], 51, 2))
+    .mockResolvedValueOnce(ok(notes, 51))
+    .mockResolvedValueOnce(ok([second], 51, 2))
+    .mockResolvedValueOnce(ok(notes))
+  vi.stubGlobal('fetch', fetchMock)
+  const select = vi.fn()
+  render(<SearchPanel onSelect={select} />)
+  search('linked')
+  await screen.findByText('PDF 1개 · 50건 / 전체 51건')
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: '이전' }).disabled).toBe(true)
+  fireEvent.click(screen.getByRole('button', { name: /메모 · linked 1 ·/ }))
+  expect(select).toHaveBeenCalledWith(notes[1])
+  fireEvent.click(screen.getByText('다음'))
+  await screen.findByText('2페이지')
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: '다음' }).disabled).toBe(true)
+  fireEvent.click(screen.getByText('이전'))
+  await screen.findByText('1페이지')
+  fireEvent.click(screen.getByText('다음'))
+  await screen.findByText('2페이지')
+  search('new')
+  await screen.findByText('PDF 1개 · 50건')
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: '다음' }).disabled).toBe(true)
+  expect(fetchMock.mock.calls.map((_, i) => requestedUrl(fetchMock, i).searchParams.get('page')))
+    .toEqual(['1', '2', '1', '2', '1'])
 })
 
 test('shows a failure and retries the same query', async () => {

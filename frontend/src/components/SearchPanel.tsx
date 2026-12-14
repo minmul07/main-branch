@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Icon, StudyArt } from './StudyArt'
 import { searchPages } from '../searchApi'
-import type { SearchResult } from '../types'
+import type { SearchResponse, SearchResult } from '../types'
 
 type SearchPanelProps = { onSelect: (result: SearchResult) => void }
 type SearchState = 'idle' | 'loading' | 'ready' | 'error'
@@ -14,6 +14,7 @@ function highlight(text: string, query: string) {
   return <>{text.slice(0, index)}<mark>{text.slice(index, end)}</mark>{text.slice(end)}</>
 }
 
+const labels = { pdf: 'PDF', ocr: 'OCR', note: '메모' }
 const PREVIEW_SIZE = 3
 
 function groupByDocument(results: SearchResult[]) {
@@ -50,15 +51,15 @@ function DocumentResults({ pages, query, onSelect }: SearchPanelProps & { pages:
       </header>
       {visible.map((result, index) => (
         <button
-          key={result.page_id}
+          key={result.note_id === null ? `page-${result.page_id}` : `note-${result.note_id}`}
           ref={index === PREVIEW_SIZE ? firstExtra : undefined}
           type="button"
           className="search-result"
-          aria-label={`${result.page_number}페이지 · ${result.snippet} · ${doc.filename}`}
+          aria-label={`${result.page_number}페이지 · ${labels[result.source]} · ${result.snippet} · ${doc.filename}`}
           onClick={() => onSelect(result)}
         >
-          <span className="search-result-page">{result.page_number}페이지</span>
-          <span className="search-result-snippet">{highlight(result.snippet, query)}</span>
+          <span className="search-result-page"><b>{labels[result.source]}</b><span>{result.page_number}페이지</span></span>
+          <span className="search-result-snippet">{highlight(result.snippet, query.replace(/\s+/g, ' '))}</span>
           <Icon name="right" />
         </button>
       ))}
@@ -82,7 +83,9 @@ export default function SearchPanel({ onSelect }: SearchPanelProps) {
   const [input, setInput] = useState('')
   const [submitted, setSubmitted] = useState('')
   const [state, setState] = useState<SearchState>('idle')
-  const [results, setResults] = useState<SearchResult[]>([])
+  const [page, setPage] = useState(1)
+  const [response, setResponse] = useState<SearchResponse | null>(null)
+  const results = response?.items ?? []
   const groups = groupByDocument(results)
   const [emptyQuery, setEmptyQuery] = useState(false)
   // 늦게 도착한 이전 검색 결과가 최신 결과를 덮어쓰지 않도록 요청 번호를 센다.
@@ -95,14 +98,15 @@ export default function SearchPanel({ onSelect }: SearchPanelProps) {
     setEmptyQuery(false)
   }
 
-  async function run(query: string) {
+  async function run(query: string, target = 1) {
+    setPage(target)
     const id = ++requestId.current
     setSubmitted(query)
     setState('loading')
     try {
-      const items = await searchPages(query)
+      const items = await searchPages(query, target)
       if (id !== requestId.current) return
-      setResults(items)
+      setResponse(items)
       setState('ready')
     } catch {
       if (id !== requestId.current) return
@@ -116,7 +120,7 @@ export default function SearchPanel({ onSelect }: SearchPanelProps) {
     if (!query) {
       requestId.current++
       setEmptyQuery(true)
-      setResults([])
+      setResponse(null)
       setState('idle')
       return
     }
@@ -134,7 +138,7 @@ export default function SearchPanel({ onSelect }: SearchPanelProps) {
           <input
             type="search"
             aria-label="검색어"
-            placeholder="모든 수업의 PDF에서 검색"
+            placeholder="모든 수업의 PDF와 메모에서 검색"
             maxLength={100}
             value={input}
             onChange={(event) => event.target.value ? setInput(event.target.value) : clear()}
@@ -145,7 +149,15 @@ export default function SearchPanel({ onSelect }: SearchPanelProps) {
       </div>
       {state !== 'idle' && (
         <div className="result-heading">
-          <strong>검색 결과{state === 'ready' && <span>PDF {groups.size}개 · {results.length}건</span>}</strong>
+          <strong>
+            검색 결과
+            {state === 'ready' && response && (
+              <span>
+                PDF {groups.size}개 · {results.length}건
+                {response.total > results.length && ` / 전체 ${response.total}건`}
+              </span>
+            )}
+          </strong>
           <button type="button" onClick={clear}><Icon name="close" />결과 닫기</button>
         </div>
       )}
@@ -153,16 +165,23 @@ export default function SearchPanel({ onSelect }: SearchPanelProps) {
       {state === 'loading' && <p role="status">검색 중...</p>}
       {state === 'error' && (
         <div role="alert">
-          검색하지 못했습니다. <button type="button" onClick={() => { void run(submitted) }}>다시 시도</button>
+          검색하지 못했습니다. <button type="button" onClick={() => { void run(submitted, page) }}>다시 시도</button>
         </div>
       )}
-      {state === 'ready' && results.length === 0 && <p>“{submitted}”에 대한 결과가 없습니다.</p>}
+      {state === 'ready' && response?.total === 0 && <p>“{submitted}”에 대한 결과가 없습니다.</p>}
       {state === 'ready' && results.length > 0 && (
         <ul className="search-results" aria-label={`“${submitted}” 검색 결과`}>
           {Array.from(groups, ([id, pages]) => (
             <DocumentResults key={id} pages={pages} query={submitted} onSelect={onSelect} />
           ))}
         </ul>
+      )}
+      {state === 'ready' && response && (response.total > 0 || response.page > 1) && (
+        <nav className="search-pagination" aria-label="검색 결과 페이지">
+          <button disabled={response.page === 1} onClick={() => void run(submitted, response.page - 1)}>이전</button>
+          <span aria-current="page">{response.page}페이지</span>
+          <button disabled={!response.has_next} onClick={() => void run(submitted, response.page + 1)}>다음</button>
+        </nav>
       )}
     </section>
   )

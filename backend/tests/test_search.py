@@ -79,7 +79,57 @@ def set_ocr(engine: Engine, document_id: int, page_number: int, ocr_text: str) -
 def search(client: TestClient, q: str, **params: object) -> list[dict]:
     response = client.get("/search", params={"q": q, **params})
     assert response.status_code == 200
-    return response.json()
+    return response.json()["items"]
+
+
+def test_combined_pages(client: TestClient, temp_database_engine: Engine) -> None:
+    subject, doc = add_document(temp_database_engine, ["match"] * 49 + [""])
+    set_ocr(temp_database_engine, doc, 50, "match")
+
+    def fetch(page: int) -> dict:
+        return client.get("/search", params={"q": "match", "page": page}).json()
+
+    first = fetch(1)
+    assert first["total"] == len(first["items"]) == 50
+    assert not first["has_next"]
+    assert first["items"][-1]["source"] == "ocr"
+    assert fetch(2) == {"page": 2, "total": 50, "items": [], "has_next": False}
+    path = f"/documents/{doc}/pages/1/notes"
+    ids = []
+    for i in range(52):
+        note = client.post(path, json={"content": f"match {i}"}).json()
+        ids.append(note["id"])
+        if i == 0:
+            assert fetch(1)["has_next"]
+            assert fetch(2)["total"] == 51
+            assert len(fetch(2)["items"]) == 1
+    last = fetch(3)
+    middle = fetch(2)
+    assert fetch(1)["items"] == first["items"]
+    assert middle == fetch(2)
+    assert middle["has_next"] and not last["has_next"]
+    assert last["page"] == 3 and last["total"] == 102
+    notes = middle["items"] + last["items"]
+    assert [hit["note_id"] for hit in notes] == ids
+    assert all(hit["source"] == "note" and hit["page_number"] == 1 for hit in notes)
+    assert not search(client, "match", subject_id=subject + 1)
+    for params in ({"page": 0}, {"limit": 51}):
+        assert client.get("/search", params={"q": "match", **params}).status_code == 422
+
+
+def test_note_only_search(client: TestClient, temp_database_engine: Engine) -> None:
+    _, doc = add_document(temp_database_engine, [""])
+    with temp_database_engine.begin() as connection:
+        connection.execute(text("DELETE FROM pages"))
+    note = client.post(f"/documents/{doc}/pages/1/notes", json={"content": "중요한 50%"}).json()
+    hit, = search(client, "%")
+    assert hit["snippet"] == "중요한 50%" and hit["note_id"] == note["id"]
+    path = f"/notes/{note['id']}"
+    assert client.patch(path, json={"content": "새로운 내용"}).is_success
+    assert not search(client, "%")
+    assert len(search(client, "새로운")) == 1
+    assert client.delete(path).is_success
+    assert not search(client, "새로운")
 
 
 # ---- API: 결과 항목과 입력 검증 ----
@@ -356,7 +406,7 @@ def test_init_db_upgrades_old_single_column_index(temp_database_engine: Engine) 
     init_db(temp_database_engine)
 
     with sessionmaker(bind=temp_database_engine)() as session:
-        hits = search_pages(session, "oldstructure")
+        hits, _ = search_pages(session, "oldstructure")
         columns = [
             row[0]
             for row in session.execute(text("SELECT name FROM pragma_table_info('page_fts')"))
@@ -373,7 +423,7 @@ def test_init_db_indexes_existing_pages_and_is_repeatable(temp_database_engine: 
     init_db(temp_database_engine)
 
     with sessionmaker(bind=temp_database_engine)() as session:
-        assert len(search_pages(session, "existing")) == 1
+        assert len(search_pages(session, "existing")[0]) == 1
         count = session.execute(text("SELECT count(*) FROM page_fts")).scalar_one()
     assert count == 1
 

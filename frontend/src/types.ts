@@ -20,9 +20,18 @@ export type MockDocument = {
   page_count: number | null
 }
 
+export type SearchResponse = {
+  items: SearchResult[]
+  total: number
+  page: number
+  has_next: boolean
+}
+
 export type SearchResult = {
   document_id: number
-  page_id: number
+  source: 'pdf' | 'ocr' | 'note'
+  note_id: number | null
+  page_id: number | null
   page_number: number
   filename: string
   subject_id: number

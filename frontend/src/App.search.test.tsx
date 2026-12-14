@@ -3,11 +3,11 @@ import { beforeEach, expect, test, vi } from 'vitest'
 import App from './App'
 
 vi.mock('./components/PdfViewer', () => ({
-  default: ({ documentId, initialPage, initialNotesOpen, onReadingChange }: {
-    documentId: number; initialPage?: number; initialNotesOpen: boolean; onReadingChange: (page: number, notes: boolean) => void
+  default: ({ documentId, initialPage, initialNoteId, initialNotesOpen, onReadingChange }: {
+    documentId: number; initialPage?: number; initialNoteId?: number; initialNotesOpen: boolean; onReadingChange: (page: number, notes: boolean) => void
   }) => (
     <>
-      <div data-testid="viewer" data-notes={initialNotesOpen}>PDF {documentId} page {initialPage ?? '-'}</div>
+      <div data-testid="viewer" data-notes={initialNotesOpen} data-note-id={initialNoteId}>PDF {documentId} page {initialPage ?? '-'}</div>
       <button onClick={() => onReadingChange(9, true)}>9쪽 읽기</button>
     </>
   ),
@@ -29,7 +29,7 @@ beforeEach(() => {
   window.history.replaceState({}, '', '/')
   vi.restoreAllMocks()
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
-    if (url.includes('/search')) return ok([hit])
+    if (url.includes('/search')) return ok({ items: [{ ...hit, source: 'note', page_id: null, note_id: 12 }], page: 1, total: 1, has_next: false })
     if (url.includes('/documents?subject_id=7')) return ok(docs)
     return ok(subjects)
   }))
@@ -46,6 +46,7 @@ test('choosing a search result opens its subject, document and page', async () =
   await searchAndChooseResult()
   expect(window.location.pathname).toBe('/subjects/7/documents/4')
   expect(window.location.search).toBe('?page=21')
+  expect((await screen.findByTestId('viewer')).getAttribute('data-note-id')).toBe('12')
   expect((await screen.findByTestId('viewer')).textContent).toBe('PDF 4 page 21')
 })
 
