@@ -73,7 +73,7 @@ function DocumentResults({ pages, query, expanded, onToggle, onSelect }: Documen
           aria-label={`${result.page_number}페이지 · ${labels[result.source]} · ${result.snippet} · ${doc.filename}`}
           onClick={() => onSelect(result)}
         >
-          <span className="search-result-page"><b>{labels[result.source]}</b><span>{result.page_number}페이지</span></span>
+          <span className="search-result-page">{result.page_number}페이지</span>
           <span className="search-result-snippet">{highlight(result.snippet, query.replace(/\s+/g, ' '))}</span>
           <Icon name="right" />
         </button>
@@ -223,6 +223,9 @@ export default function SearchPanel({ initialQuery = '', restored, onBack, onSea
             onKeyDown={(event) => { if (event.key === 'Escape') clear() }}
           />
           <button type="submit" disabled={state === 'loading' && !response}>검색</button>
+          {(input || state !== 'idle' || emptyQuery) && (
+            <button type="button" aria-label="검색 초기화" onClick={clear}><Icon name="close" /></button>
+          )}
         </form>
         {onBack && (
           <button type="button" className="search-back" onClick={onBack}>
@@ -241,7 +244,6 @@ export default function SearchPanel({ initialQuery = '', restored, onBack, onSea
               </span>
             )}
           </strong>
-          <button type="button" onClick={clear}><Icon name="close" />검색 초기화</button>
         </div>
       )}
       {emptyQuery && <p role="alert">검색어를 입력하세요.</p>}

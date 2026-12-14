@@ -108,6 +108,21 @@ test('home shows the search bar without a banner above the subject list', async 
   expect(screen.getByRole('list', { name: '과목 목록' })).toBeTruthy()
 })
 
+test('the search form clears results and the Folio logo returns home', async () => {
+  window.history.replaceState({}, '', '/search?q=linked')
+  render(<App />)
+  await screen.findByRole('list', { name: '“linked” 검색 결과' })
+  expect(screen.queryByText('메모')).toBeNull()
+  const reset = screen.getByRole('button', { name: '검색 초기화' })
+  expect(screen.getByRole('search').contains(reset)).toBe(true)
+  fireEvent.click(reset)
+  expect(window.location.search).toBe('')
+  expect(screen.getByRole<HTMLInputElement>('searchbox').value).toBe('')
+  expect(screen.queryByText('검색 결과')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Folio 홈' }))
+  expect(screen.getByRole('list', { name: '과목 목록' })).toBeTruthy()
+})
+
 test('a search link replaces the library and provides a return button', async () => {
   window.history.replaceState({}, '', '/search?q=linked')
   render(<App />)

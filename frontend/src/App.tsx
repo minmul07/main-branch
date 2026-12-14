@@ -96,7 +96,9 @@ function App() {
     {state === 'loading' ? <p role="status">과목을 불러오는 중입니다.</p> : state === 'error' ?
       <section role="alert"><p>과목을 불러오지 못했습니다.</p><button type="button" onClick={() => { setState('loading'); setAttempt((n) => n + 1) }}>다시 시도</button></section> :
       route.searchQuery !== null ? <>
-        <header className="library-header"><Brand /></header>
+        <header className="library-header">
+          <button className="brand-home" type="button" aria-label="Folio 홈" onClick={() => navigate('/')}><Brand /></button>
+        </header>
         <SearchPanel
           key={route.searchQuery}
           initialQuery={route.searchQuery}
@@ -121,7 +123,7 @@ function App() {
       <>
         <header className="library-header">
           <Brand />
-          <span><Icon name="file" />전체 자료 {subjects.reduce((sum, subject) => sum + subject.document_count, 0)}개</span>
+          <span className="library-total"><Icon name="file" />전체 자료 {subjects.reduce((sum, subject) => sum + subject.document_count, 0)}개</span>
         </header>
         <SearchPanel onSearch={openSearch} onSelect={openResult} />
         <header className="notebooks-header"><h1>내 수업</h1><span className="count">{subjects.length}</span><button ref={addRef} className="new-notebook" type="button" aria-expanded={adding} aria-controls="add-subject" onClick={() => setAdding(true)}><Icon name="plus" />수업 추가</button></header>

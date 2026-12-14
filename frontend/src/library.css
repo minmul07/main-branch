@@ -57,19 +57,22 @@ input:focus, textarea:focus { border-color: var(--accent); outline: none; box-sh
 
 .notebooks:not(.notebooks-subject) { width: min(1120px, 92%); margin: auto; padding: 28px 0 72px; }
 .notebooks > :is([role=status], [role=alert]), .subject-not-found, .empty-library { padding: 10vh 12px; text-align: center; }
-.library-header, .notebooks-header, .result-heading, .library-header > span:last-child { display: flex; align-items: center; gap: 10px; }
+.library-header, .notebooks-header, .result-heading, .library-total { display: flex; align-items: center; gap: 10px; }
 .library-header, .result-heading { justify-content: space-between; }
-.library-header > span:last-child { gap: 6px; color: var(--muted); font-size: 14px; }
+.library-total { gap: 6px; color: var(--muted); font-size: 14px; }
+.brand-home { padding: 0; min-height: 0; }
 .library-header .icon { width: 16px; }
 .search-toolbar { margin-top: 24px; }
 .search-form { display: flex; align-items: center; gap: 10px; width: 100%; border: 1px solid var(--line); padding: 6px 6px 6px 17px; background: white; border-radius: 13px; box-shadow: 0 3px 12px #36587613; }
 .search-form:focus-within { outline: 2px solid var(--accent); }
 .search-form .icon { color: var(--muted); width: 22px; height: 22px; }
-.search-form input { flex: 1; padding: 0; border: 0; box-shadow: none; }
-.search-form button, .new-notebook, .document-add, .subject-create-actions button:last-child, .upload-drop button, .note-item-actions .note-primary-action {
+.search-form input::-webkit-search-cancel-button { display: none; }
+.search-form button[type=button] { padding: 0; width: 40px; min-height: 40px; }
+.search-form input { flex: 1; min-width: 0; padding: 0; border: 0; box-shadow: none; }
+.search-form button[type=submit], .new-notebook, .document-add, .subject-create-actions button:last-child, .upload-drop button, .note-item-actions .note-primary-action {
   min-height: 40px; padding: 0 17px; background: var(--accent); color: white;
 }
-:is(.search-form button, .new-notebook, .document-add, .subject-create-actions button:last-child, .upload-drop button, .note-item-actions .note-primary-action):hover:enabled { background: var(--hover); color: white; }
+:is(.search-form button[type=submit], .new-notebook, .document-add, .subject-create-actions button:last-child, .upload-drop button, .note-item-actions .note-primary-action):hover:enabled { background: var(--hover); color: white; }
 .result-heading { margin: 24px 0 8px; }
 .search-panel p, .search-panel [role=alert] { margin-top: 16px; }
 .result-heading strong { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; }
@@ -96,9 +99,13 @@ input:focus, textarea:focus { border-color: var(--accent); outline: none; box-sh
 .search-toolbar:has(.search-back) {
   position: sticky; top: 0; z-index: 1; margin-top: 12px; padding-top: 12px; background: #f7f9fb;
 }
-.search-panel :is(button, a) { scroll-margin-top: 124px; }
-.search-toolbar + .result-heading { margin-top: 8px; }
-.search-result-page { display: flex; flex-wrap: wrap; gap: 2px 6px; color: var(--accent); font-size: 13px; font-variant-numeric: tabular-nums; }
+.search-toolbar:has(.search-back)::after {
+  content: ""; position: absolute; inset: 100% 0 auto; height: 18px;
+  background: linear-gradient(#f7f9fb, transparent); pointer-events: none;
+}
+.search-panel :is(button, a) { scroll-margin-top: 136px; }
+.search-toolbar + .result-heading { margin-top: 18px; }
+.search-result-page { color: var(--accent); font-size: 13px; font-variant-numeric: tabular-nums; }
 .search-result-snippet { white-space: normal; overflow-wrap: anywhere; font-weight: 400; color: var(--ink); }
 .search-result .icon { width: 16px; color: #8196a9; transition: transform .16s; }
 .search-result:is(:hover, :focus-visible) .icon { color: var(--accent); transform: translateX(3px); }
@@ -210,8 +217,7 @@ mark { border-radius: 3px; background: #ffe59e; color: var(--ink); }
 @media (max-width: 640px) {
   .notebooks:not(.notebooks-subject) { width: calc(100% - 32px); padding-top: 18px; }
   .search-form { padding-left: 10px; gap: 6px; font-size: 14px; }
-  .search-form button { padding: 0 12px; }
-  .result-heading button { padding: 0 4px; }
+  .search-form button[type=submit] { padding: 0 12px; }
   .search-document header { padding: 12px; gap: 8px; }
   .search-document h3 { font-size: 15px; }
   .search-result { grid-template-columns: minmax(0, 1fr) auto; gap: 3px 8px; padding: 10px 14px; }
