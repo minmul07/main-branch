@@ -21,7 +21,7 @@
 .loading-paper i { margin: 0 15%; height: 5px; background: #e1eaf1; border-radius: 4px; }
 .loading-paper i:first-child { margin-right: 48%; background: #bfd4e5; }
 .loading-paper i:last-child { margin-right: 30%; }
-.loading-paper::after, .pdf-page:has(canvas:not([data-painted], [hidden]))::before {
+.loading-paper::after, .pdf-page-surface:has(canvas:not([data-painted], [hidden]))::before {
   content: ''; position: absolute; inset: 0; pointer-events: none;
   background: linear-gradient(100deg, transparent 20%, #ddeaf667, transparent 80%) 200% 0 / 220% 100%;
   animation: paper-light 1.7s ease infinite;
@@ -80,10 +80,13 @@
 .pdf-page-row:last-child { min-height: 100cqh; }
 .pdf-page {
   position: relative; display: grid; grid-template-columns: minmax(0,1fr);
-  margin: 0 auto; background: white; box-shadow: 0 2px 8px #2b365417, 0 0 0 1px #33395c0a;
+  margin: 0 auto;
 }
 .pdf-page > * { grid-area: 1 / 1; }
-.pdf-page-surface { position: absolute; inset: 0; overflow: clip; pointer-events: none; }
+.pdf-page-surface {
+  position: absolute; inset: 0; overflow: clip; pointer-events: none;
+  background: white; box-shadow: 0 2px 8px #2b365417, 0 0 0 1px #33395c0a;
+}
 .pdf-page canvas { width: 100%; height: 100%; position: absolute; inset: 0; opacity: 0; transition: opacity .24s ease; }
 .pdf-page canvas[data-painted] { opacity: 1; }
 /* PDF.js places text in PDF page coordinates. Zoom the same nodes to preserve selections. */
@@ -108,7 +111,7 @@
 }
 .pdf-text-layer span::selection { color: transparent; background: rgb(66 139 207 / 32%); }
 .pdf-text-layer br::selection { background: transparent; }
-.pdf-page [role=alert] { place-self: center; }
+.pdf-page [role=alert] { place-self: center; z-index: 1; }
 .pdf-page-note-badge {
   position: sticky; right: 8px; justify-self: end; align-self: start; margin: 8px;
   padding: 0 10px; min-height: 30px; background: #f8e4b6; color: #634009;

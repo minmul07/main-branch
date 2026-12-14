@@ -130,10 +130,10 @@ function PdfPage({ pdf, pageNumber, visible, scale, defaultSize, children }: { p
   const dimensions = pageInfo ?? defaultSize
   return <div className="pdf-page" data-page={pageNumber} style={{ width: dimensions.width * scale, aspectRatio: `${dimensions.width} / ${dimensions.height}` }}>
     {error && <div role="alert"><p>{pageNumber}페이지를 표시하지 못했습니다.</p><button type="button" onClick={() => { setError(false); setAttempt((value) => value + 1) }}>다시 시도</button></div>}
-    {visible && <div className="pdf-page-surface" style={{ '--page-scale': scale } as CSSProperties}>
-      <canvas ref={canvasRef} aria-label={`${pageNumber}페이지`} hidden={error} />
-      {pageInfo && !error && <PdfTextLayer page={pageInfo.page} />}
-    </div>}
+    <div className="pdf-page-surface" style={{ '--page-scale': scale } as CSSProperties}>
+      {visible && <canvas ref={canvasRef} aria-label={`${pageNumber}페이지`} hidden={error} />}
+      {visible && pageInfo && !error && <PdfTextLayer page={pageInfo.page} />}
+    </div>
     {children}
   </div>
 }
@@ -242,11 +242,12 @@ export default function PdfViewer({
 
   function rememberPageBoxes() {
     if (!scrollArea || !canAnimate() || typeof scrollArea.animate !== 'function') return
-    const view = scrollArea.getBoundingClientRect()
     const boxes = new Map<number, DOMRect>()
     for (const page of scrollArea.querySelectorAll<HTMLElement>('[data-page]')) {
-      const box = page.getBoundingClientRect()
-      if (box.bottom > view.top && box.top < view.bottom) boxes.set(Number(page.dataset.page), box)
+      const surface = page.querySelector('.pdf-page-surface')
+      if (!surface) continue
+      // Include pages that will enter the viewport, even when they start below it.
+      boxes.set(Number(page.dataset.page), surface.getBoundingClientRect())
     }
     pageBoxes.current = boxes
   }
@@ -255,10 +256,12 @@ export default function PdfViewer({
   // glides from its old box to the new one, keeping the reading position fixed.
   const animatePagesFrom = useEffectEvent((boxes: Map<number, DOMRect>) => {
     if (!scrollArea) return
+    const view = scrollArea.getBoundingClientRect()
     for (const page of scrollArea.querySelectorAll<HTMLElement>('[data-page]')) {
       const from = boxes.get(Number(page.dataset.page))
       const to = page.getBoundingClientRect()
       if (!from || !to.width || !to.height) continue
+      if (Math.max(from.bottom, to.bottom) <= view.top || Math.min(from.top, to.top) >= view.bottom) continue
       const dx = from.left - to.left
       const dy = from.top - to.top
       const sx = from.width / to.width
