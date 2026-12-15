@@ -1,5 +1,7 @@
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Event, Lock
 from typing import Any
 from urllib.parse import quote
 
@@ -81,6 +83,41 @@ def count_documents(engine: Engine) -> int:
 
 def stored_files(upload_dir: Path) -> list[Path]:
     return sorted(upload_dir.iterdir()) if upload_dir.exists() else []
+
+
+def test_concurrent_uploads_share_three_slots(client: TestClient, monkeypatch: MonkeyPatch) -> None:
+    subject = create_subject(client)
+    service = documents_router.document_service
+    upload = service.upload_document
+    lock = Lock()
+    full = Event()
+    release = Event()
+    active = peak = 0
+
+    def blocked_upload(*args, **kwargs):
+        nonlocal active, peak
+        with lock:
+            active += 1
+            peak = max(active, peak)
+            if active == 3:
+                full.set()
+        try:
+            assert release.wait(10)
+            return upload(*args, **kwargs)
+        finally:
+            with lock:
+                active -= 1
+
+    monkeypatch.setattr(service, "upload_document", blocked_upload)
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        requests = [pool.submit(post_document, client, subject) for _ in range(4)]
+        try:
+            assert full.wait(5)
+            assert app.state.upload_slots.locked()
+        finally:
+            release.set()
+        assert all(request.result().status_code == 201 for request in requests)
+    assert peak == 3
 
 
 def test_upload_list_detail_and_file_flow(client: TestClient, upload_dir: Path) -> None:

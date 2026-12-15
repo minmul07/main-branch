@@ -4,6 +4,32 @@ import UploadDialog from './UploadDialog'
 
 afterEach(() => vi.unstubAllGlobals())
 
+test('starts the fourth upload as soon as one of three requests settles', async () => {
+  const finish: Array<() => void> = []
+  const request = vi.fn(() => new Promise((resolve) => {
+    finish.push(() => resolve({ ok: true }))
+  }))
+  vi.stubGlobal('fetch', request)
+  const done = vi.fn()
+  const { container } = render(<UploadDialog subjectId={1} returnFocusRef={{ current: null }} onClose={vi.fn()} onUploaded={done} />)
+  const files = ['a', 'b', 'c', 'd'].map((name) => new File(['pdf'], name + '.pdf'))
+  fireEvent.change(container.querySelector('input[type=file]')!, { target: { files } })
+  for (const file of files) {
+    fireEvent.click(screen.getByRole('button', { name: file.name + ' 주차 선택' }))
+    fireEvent.click(screen.getByRole('button', { name: '1주차' }))
+  }
+  fireEvent.submit(container.querySelector('form')!)
+  expect(request).toHaveBeenCalledTimes(3)
+  finish[1]()
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(4))
+  expect(done).toHaveBeenCalledTimes(1)
+  finish[0]()
+  finish[2]()
+  finish[3]()
+  await waitFor(() => expect(screen.getAllByText(/업로드 완료/)).toHaveLength(4))
+  expect(done).toHaveBeenCalledTimes(4)
+})
+
 test('selects weeks separately using the 4 × 4 picker and submits the selected values', async () => {
   const request = vi.fn().mockResolvedValue({ ok: true })
   vi.stubGlobal('fetch', request)

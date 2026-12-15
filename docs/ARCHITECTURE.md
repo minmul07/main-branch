@@ -85,7 +85,7 @@ Subject
 | --- | --- | --- |
 | `UPLOAD_DIR` | `backend/uploads` | 원본 PDF 저장 루트. Git에서 제외한다. |
 | `MAX_UPLOAD_SIZE_BYTES` | `104857600` (100 MiB) | 업로드 1건의 최대 바이트 수. 양의 정수가 아니면 시작 시 오류. |
-| `OCR_MAX_WORKERS` | `2` | 한 프로세스에서 모든 문서가 공유하는 OCR 스레드 풀 크기. 양의 정수만 허용. |
+| `OCR_MAX_WORKERS` | `3` | 백엔드 프로세스당 PDF 처리 스레드 수(1~3). 스레드마다 문서 한 건을 맡는다. 업로드 요청은 별도로 최대 3건까지 처리한다. |
 | `CORS_ALLOWED_ORIGINS` | `http://127.0.0.1:5173,http://localhost:5173` | 쉼표로 구분한 허용 origin. frontend 포트를 바꾸면 함께 변경한다. |
 
 저장 서비스와 `/documents` API가 `UPLOAD_DIR`·`MAX_UPLOAD_SIZE_BYTES`를, `main.py`의 CORS 미들웨어가 `CORS_ALLOWED_ORIGINS`를 사용한다. Docker에서는 `UPLOAD_DIR=/data/uploads`로 `backend_data` 볼륨에 저장한다([DOCKER.md](DOCKER.md#업로드-파일)).

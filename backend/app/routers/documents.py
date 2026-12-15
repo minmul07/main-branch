@@ -70,6 +70,9 @@ class UploadSizeLimitRoute(APIRoute):
                         status_code=status.HTTP_413_CONTENT_TOO_LARGE,
                         detail="Uploaded file is too large.",
                     )
+                # 여러 탭에서 요청해도 multipart 수신부터 저장까지 최대 3건만 진행한다.
+                async with request.app.state.upload_slots:
+                    return await handler(request)
             return await handler(request)
 
         return limited_handler

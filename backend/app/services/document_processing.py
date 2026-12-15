@@ -29,6 +29,7 @@ POLL_INTERVAL_SECONDS = 0.5
 
 # 단일 프로세스의 작업 스레드와 API가 공유한다. 재사용 가능한 자료 ID 대신 원본의 고유 이름을 쓴다.
 _progress_lock = Lock()
+_claim_lock = Lock()
 _ocr_progress: dict[str, tuple[int, int]] = {}
 
 
@@ -73,7 +74,8 @@ def recover_interrupted_jobs(engine: Engine) -> None:
 
 def claim_next_document(engine: Engine) -> Document | None:
     # 문서 스냅샷은 DB 연결을 반환한 뒤 원본을 읽고, 완료 시 삭제·ID 재사용을 확인하는 데 쓴다.
-    with Session(engine, expire_on_commit=False) as session, session.begin():
+    # 여러 스레드가 같은 대기 행을 선택하지 않도록 작업 획득만 직렬화한다.
+    with _claim_lock, Session(engine, expire_on_commit=False) as session, session.begin():
         document_id = session.scalar(
             select(DocumentProcessing.document_id)
             .where(DocumentProcessing.status == ProcessingStatus.PENDING)

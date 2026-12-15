@@ -119,11 +119,15 @@ export default function UploadDialog({ subjectId, returnFocusRef, onClose, onUpl
     }
     setPicker(null)
     busy.current = true; setPending(true); setNotice('')
-    for (const item of targets) {
-      update(item.id, { status: 'uploading', error: undefined })
-      try { await uploadDocument(item.file, subjectId, item.week); update(item.id, { status: 'success' }); onUploaded() }
-      catch (error) { update(item.id, { status: 'error', error: error instanceof TypeError ? '네트워크 오류: 저장 여부를 확인할 수 없습니다. 재시도하면 중복될 수 있습니다.' : error instanceof Error ? error.message : '업로드 실패' }) }
+    const queue = targets.values()
+    async function uploadNext() {
+      for (const item of queue) {
+        update(item.id, { status: 'uploading', error: undefined })
+        try { await uploadDocument(item.file, subjectId, item.week); update(item.id, { status: 'success' }); onUploaded() }
+        catch (error) { update(item.id, { status: 'error', error: error instanceof TypeError ? '네트워크 오류: 저장 여부를 확인할 수 없습니다. 재시도하면 중복될 수 있습니다.' : error instanceof Error ? error.message : '업로드 실패' }) }
+      }
     }
+    await Promise.all(Array.from({ length: Math.min(3, targets.length) }, uploadNext))
     busy.current = false; setPending(false)
   }
   return <div className="subject-modal-backdrop" onClick={(event) => {

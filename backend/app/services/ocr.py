@@ -4,14 +4,11 @@ import os
 import shutil
 import subprocess
 from collections.abc import Callable
-from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from io import BytesIO
-from itertools import islice
 from threading import Lock
 
 import pypdfium2
 
-from backend.app.config import OCR_MAX_WORKERS
 from backend.app.services.text_extraction import normalize_extracted_text
 
 # 인식 언어. Tesseract 형식(`kor+eng`)으로 지정하며 필요한 언어 데이터가 모두 설치되어 있어야 한다.
@@ -23,7 +20,6 @@ OCR_PAGE_TIMEOUT_SECONDS = 120
 
 # PDFium은 서로 다른 문서라도 동시에 호출할 수 없다. Tesseract만 잠금 밖에서 실행한다.
 _pdfium_lock = Lock()
-_pool = ThreadPoolExecutor(max_workers=OCR_MAX_WORKERS, thread_name_prefix="ocr")
 
 
 class OcrError(Exception):
@@ -54,32 +50,16 @@ def recognize_pages(
     except Exception as error:
         raise OcrFailedError("PDF could not be opened for OCR") from error
 
-    def recognize(page_number: int) -> str:
-        with _pdfium_lock:
-            png = _render_page_png(pdf, page_number)
-        return _recognize_image(command, png)
-
-    remaining = iter(page_numbers)
-    pending = {}
-    texts = {}
     try:
-        for number in islice(remaining, OCR_MAX_WORKERS):
-            pending[_pool.submit(recognize, number)] = number
-        while pending:
-            done, _ = wait(pending, return_when=FIRST_COMPLETED)
-            for future in done:
-                number = pending.pop(future)
-                texts[number] = future.result()
-                if on_progress:
-                    on_progress(len(texts))
-            for number in islice(remaining, len(done)):
-                pending[_pool.submit(recognize, number)] = number
+        texts = {}
+        for number in page_numbers:
+            with _pdfium_lock:
+                png = _render_page_png(pdf, number)
+            texts[number] = _recognize_image(command, png)
+            if on_progress:
+                on_progress(len(texts))
         return texts
     finally:
-        # 실패 시 대기 작업을 취소하고 실행 중인 렌더링이 끝난 뒤 문서를 닫는다.
-        for future in pending:
-            future.cancel()
-        wait(pending)
         with _pdfium_lock:
             pdf.close()
 

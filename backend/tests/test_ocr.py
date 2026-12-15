@@ -2,9 +2,8 @@
 
 import shutil
 import subprocess
-from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
-from threading import Barrier, Event, Lock
+from threading import Event, Lock
 from time import monotonic, sleep
 
 from fastapi.testclient import TestClient
@@ -178,35 +177,41 @@ def parallel_ocr(monkeypatch: MonkeyPatch):
     monkeypatch.setattr(ocr, "recognize_pages", real_recognize_pages)
     monkeypatch.setattr(ocr, "_find_tesseract", lambda: "test")
     monkeypatch.setattr(ocr, "_render_page_png", lambda pdf, number: str(number).encode())
-    monkeypatch.setattr(ocr, "OCR_MAX_WORKERS", 2)
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        monkeypatch.setattr(ocr, "_pool", pool)
-        yield
+    monkeypatch.setattr(config, "OCR_MAX_WORKERS", 3)
 
 
-def test_concurrent_documents_share_limit(parallel_ocr, monkeypatch: MonkeyPatch) -> None:
+def test_concurrent_documents_share_limit(engine: Engine, parallel_ocr, monkeypatch: MonkeyPatch) -> None:
+    docs = [upload(engine, multi_page_pdf([None, "text", None])) for _ in range(4)]
     lock = Lock()
-    pair = Barrier(2, timeout=5)
-    active = peak = 0
+    started = Event()
+    release = Event()
+    calls = []
 
     def recognize(command, png):
-        nonlocal active, peak
         with lock:
-            active += 1
-            peak = max(peak, active)
-        pair.wait()
-        with lock:
-            active -= 1
+            calls.append(png)
+            if len(calls) == 3:
+                started.set()
+        if png == b"1":
+            assert release.wait(10)
         return png.decode()
 
     monkeypatch.setattr(ocr, "_recognize_image", recognize)
-    with ThreadPoolExecutor(max_workers=2) as callers:
-        jobs = [
-            callers.submit(ocr.recognize_pages, BytesIO(multi_page_pdf([None, None])), [1, 2])
-            for _ in range(2)
-        ]
-        assert all(job.result() == {1: "1", 2: "2"} for job in jobs)
-    assert peak == 2
+    with TestClient(app) as client:
+        try:
+            assert started.wait(5)
+            assert calls == [b"1"] * 3
+            for doc in docs[:3]:
+                assert job_state(engine, doc.id) == ("processing", None)
+                assert document_processing.get_ocr_progress(doc.stored_name) == (0, 2)
+            assert job_state(engine, docs[3].id) == ("pending", None)
+        finally:
+            release.set()
+        for doc in docs:
+            result = wait_until_finished(client, f"/documents/{doc.id}/processing")
+            assert result["status"] == "completed"
+            assert page_state(engine, doc.id) == [(1, "", "1"), (2, "text", None), (3, "", "3")]
+    assert calls.count(b"1") == calls.count(b"3") == 4
 
 
 def test_ocr_progress_is_visible_only_during_recognition(
@@ -216,27 +221,14 @@ def test_ocr_progress_is_visible_only_during_recognition(
     url = f"/documents/{document.id}/processing"
     client = TestClient(app)
     snapshots = []
-    first_done = Event()
 
     def recognize(_command, png):
-        if png == b"1":
-            assert first_done.wait(5)
-            return "first"
         snapshots.append(client.get(url).json()["ocr_progress"])
-        return "third"
+        return {b"1": "first", b"3": "third"}[png]
 
-    def track(source, pages, *, on_progress):
-        def report(done):
-            on_progress(done)
-            snapshots.append(client.get(url).json()["ocr_progress"])
-            first_done.set()
-
-        return real_recognize_pages(source, pages, on_progress=report)
-
-    monkeypatch.setattr(ocr, "recognize_pages", track)
     monkeypatch.setattr(ocr, "_recognize_image", recognize)
     process_next(engine)
-    assert snapshots == [{"completed": n, "total": 2} for n in range(3)]
+    assert snapshots == [{"completed": n, "total": 2} for n in range(2)]
     assert page_state(engine, document.id) == [(1, "", "first"), (2, "text", None), (3, "", "third")]
     hit, = client.get("/search?q=third").json()["items"]
     assert (hit["document_id"], hit["page_number"], hit["source"]) == (document.id, 3, "ocr")

@@ -116,6 +116,7 @@ def test_processing_api_validates_sqlite_integer_range(
 
 
 def test_upload_worker_and_status_api(engine: Engine, monkeypatch: MonkeyPatch) -> None:
+    monkeypatch.setattr(config, "OCR_MAX_WORKERS", 1)
     started = Event()
     release = Event()
 

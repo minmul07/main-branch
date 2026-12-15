@@ -47,7 +47,7 @@ def test_config_defaults(configured: str | None) -> None:
 
     assert upload_dir == str(Path(config.__file__).resolve().parent.parent / "uploads")
     assert int(max_size) == 104_857_600
-    assert int(workers) == 2
+    assert int(workers) == 3
     assert origins == "http://127.0.0.1:5173,http://localhost:5173"
 
 
@@ -56,14 +56,14 @@ def test_config_custom_values(tmp_path: Path) -> None:
         {
             "UPLOAD_DIR": str(tmp_path / "uploads"),
             "MAX_UPLOAD_SIZE_BYTES": "1024",
-            "OCR_MAX_WORKERS": "3",
+            "OCR_MAX_WORKERS": "1",
             "CORS_ALLOWED_ORIGINS": " http://127.0.0.1:3000 , http://localhost:3000,",
         }
     )
 
     assert upload_dir == str(tmp_path / "uploads")
     assert int(max_size) == 1024
-    assert int(workers) == 3
+    assert int(workers) == 1
     assert origins == "http://127.0.0.1:3000,http://localhost:3000"
 
 
@@ -73,7 +73,7 @@ def test_invalid_max_upload_size(value: str) -> None:
         config.parse_max_upload_size(value)
 
 
-@mark.parametrize("value", ["0", "-1", "abc", "1.5"])
+@mark.parametrize("value", ["0", "-1", "abc", "1.5", "4"])
 def test_invalid_ocr_max_workers(value: str) -> None:
     with raises(subprocess.CalledProcessError):
         run_config({"OCR_MAX_WORKERS": value})
