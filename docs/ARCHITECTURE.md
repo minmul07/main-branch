@@ -1,8 +1,8 @@
-# 아키텍처 초안
+# 아키텍처
 
 ## 목적과 범위
 
-[Notion의 제품 정의](https://app.notion.com/p/3e9c6339ee0f818d83cbf3f662fbdd72)와 [PROJECT.md](PROJECT.md)를 바탕으로 P0 구현의 큰 구조와 담당 경계를 정리한다. 팀 협의를 위한 초안이며, 상세 필드·스키마·처리 방식은 담당자가 설계한 뒤 함께 확정한다.
+[Notion의 제품 정의](https://app.notion.com/p/3e9c6339ee0f818d83cbf3f662fbdd72)와 [PROJECT.md](PROJECT.md)를 바탕으로 P0 구현의 큰 구조와 담당 경계를 정리한다.
 
 핵심 흐름은 **과목·주차별 PDF 등록 → 텍스트 추출/OCR → 페이지 단위 검색 → 원문 페이지 확인 → 메모 작성**이다. 한 사람이 자기 컴퓨터에서 브라우저로 사용하는 로컬 웹 앱을 기준으로 한다. OCR과 실패 재시도는 P0 범위에 포함한다.
 
@@ -15,11 +15,11 @@ React
   ↓ REST API
 FastAPI
   ├─ PDF Service
-  │    └─ pdfplumber/pypdf → 필요한 페이지 OCR (Tesseract)
+  │    └─ pypdf → 필요한 페이지 OCR (Tesseract)
   ├─ Subject/Note Service
   │    └─ 과목·메모 관리
   ├─ Search Service
-  │    └─ SQLite FTS5
+  │    └─ SQLite FTS5(3글자 이상 원문·OCR), LIKE(짧은 검색어·메모)
   └─ Repository
        └─ SQLite (SQLAlchemy)
 ```
@@ -32,10 +32,10 @@ FastAPI
 | FastAPI | 요청·응답과 입력 검증, 서비스 연결 |
 | PDF Service | PDF 등록·조회·삭제, 페이지 텍스트 추출, OCR과 처리 상태 관리 |
 | Subject/Note Service | 과목 관리와 페이지별 메모 CRUD |
-| Search Service | 페이지 텍스트 색인과 검색 결과 생성 |
+| Search Service | 페이지 텍스트·OCR 색인과 메모 본문 통합 검색 |
 | Repository | 서비스에서 사용하는 SQLite 데이터 접근 |
 
-PDF 처리 라이브러리는 pypdf를 사용한다. 업로드 단계에 필요한 PDF 구조 검증, 암호화 여부, 페이지 수 확인을 지원하고 페이지 텍스트 추출도 제공한다. 순수 Python 패키지라 Docker 이미지에 시스템 라이브러리를 추가하지 않아도 된다. OCR(#31) 준비 단계에서는 MIT 라이선스 호환성과 유지보수를 고려해 `pypdfium2`(페이지 렌더링, Apache-2.0/BSD-3-Clause), `Pillow`(이미지 변환, MIT-CMU), 시스템 `tesseract-ocr`(`eng`, `kor`, Apache-2.0)를 사용하며 Python 표준 라이브러리 `subprocess`로 직접 호출해 AGPL(`PyMuPDF`), GPL(`poppler-utils`), 추가 래퍼(`pytesseract`) 의존성을 피한다. PDF 처리 순서와 장애 복구는 [PDF 처리 문서](PDF_PROCESSING.md)를 참고한다.
+PDF 검증과 텍스트 추출에는 pypdf를 사용한다. 이미지 페이지는 pypdfium2와 Pillow로 렌더링·변환한 뒤 Tesseract로 인식한다. [PDF 처리와 장애 복구](PDF_PROCESSING.md)를 참고한다.
 
 ## 담당 역할과 협업 경계
 
@@ -53,16 +53,15 @@ PDF 처리 라이브러리는 pypdf를 사용한다. 업로드 단계에 필요�
 ```text
 Subject
   └─ Document
-       └─ Page
-            └─ Note
+       ├─ Page
+       ├─ Note
+       └─ DocumentProcessing
 ```
 
-- `Document`는 어느 `Subject`에 속하는지와 몇 주차 자료인지 기록한다. 이 초안에서는 주차를 Document의 정보로 표현한다.
+- `Document.subject_id`로 과목을 연결하고 `week_number`로 주차를 기록한다.
 - `Page`는 어느 Document의 페이지인지, `page_number`와 추출한 `text`를 가진다.
-- `Note`는 특정 Page에 연결한다.
+- `Note`는 자료를 직접 참조하며 페이지 메모는 `document_id`와 `page_number`로 연결한다.
 - 페이지 번호는 1부터 시작하는 원본 PDF의 물리 페이지 순서를 기준으로 한다.
-
-별도 Week 모델의 필요성, ID 타입, 나머지 필드와 제약, 페이지별 메모 개수, 삭제 정책은 상세 설계에서 협의한다. 작업 이력이나 P1·P2 모델은 이 초안에서 확정하지 않는다.
 
 ## 구현된 Subject 데이터 계층
 
@@ -75,7 +74,7 @@ Subject
 - 이름의 앞뒤 공백 제거, 타입 검사, 1~100자 길이 검증은 API 요청 스키마가 담당한다. Repository는 검증된 이름을 전달받는다.
 - Repository는 전달받은 Session만 사용한다. 생성 작업의 commit과 예외 시 rollback은 API Router가 담당한다.
 - 테이블은 저장소 루트에서 `uv run python -m backend.app.init_db`로 준비한다. 앱 시작이나 import만으로 테이블을 만들지 않는다. Docker 절차는 [DOCKER.md](DOCKER.md#테이블-초기화)를 참고한다.
-- 이번 단계는 새 DB의 초기 테이블 생성까지다. 스키마 마이그레이션, 기존 DB 초기화, 다른 모델의 FK·cascade는 후속 작업이다.
+- `init_db`는 기존 DB의 OCR 열과 메모 본문을 갱신하고 검색 색인과 누락된 문서 처리 작업을 준비한다. Docker에서는 백엔드 시작 명령이 Uvicorn 실행 전에 호출한다.
 
 ## 업로드 설정
 
@@ -226,12 +225,6 @@ Subject
 | 삭제 | Page 삭제는 trigger가 색인을 함께 지운다. 삭제 서비스가 자료·과목을 지울 때도 같은 규칙이 적용되며, 삭제가 실패해 rollback되면 색인도 그대로다. |
 
 한국어 검색은 `trigram` 때문에 3글자 이상은 부분 문자열로 찾고, 1~2글자는 `LIKE`로 찾는다. 형태소 분석은 하지 않으며 자세한 동작과 한계는 [API.md](API.md#검색-동작)를 따른다.
-
-## 다음 합의 사항
-
-- 주승현이 최소 관계를 바탕으로 모델과 PDF 처리 방식을 구체화하고 강서영·어승경과 연결 지점을 확인한다.
-- 팀에서 [API 계약 초안](API.md)의 요청·응답과 미정 항목을 합의한다.
-- 구현 검증은 “3주차 PDF 개념 검색 → 해당 페이지 열기 → 메모 작성” 흐름과 OCR·실패 재시도를 기준으로 한다.
 
 ## 페이지 메모 본문 전환 (#48)
 
