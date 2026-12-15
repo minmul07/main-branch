@@ -35,9 +35,8 @@ export function Brand() {
 
 // A folded page, a ruled notebook and a pencil share the colours of the workspace.
 export function StudyArt() {
-  return <svg className="study-art" aria-hidden="true" viewBox="0 0 300 184" fill="none">
+  return <svg className="study-art" aria-hidden="true" viewBox="40 20 230 154" fill="none">
     <ellipse cx="147" cy="160" rx="115" ry="10" fill="#bdd1e1" opacity=".55"/>
-    <path d="M55 130C-8 90 27 39 67 62s-22 51-16 5C58 22 154 11 202 50s96 71 54 92" stroke="#8eafc9" strokeDasharray="4 5" strokeWidth="1.6"/>
     <g transform="rotate(-12 148 105)">
       <rect x="65" y="51" width="147" height="99" rx="10" fill="#345975"/>
       <rect x="65" y="45" width="147" height="99" rx="10" fill="#638cb1"/>
@@ -58,8 +57,5 @@ export function StudyArt() {
       <path d="M214 123h17l-8.5 20Z" fill="#f2dcbb"/>
       <path d="m219 135 3.5 8 3.5-8Z" fill="#314f66"/>
     </g>
-    <path fill="#deac68" d="M70 13q2 14 14 16-12 2-14 16-2-14-14-16 12-2 14-16"/>
-    <path fill="#6c95b5" d="M259 107q1 10 11 12-10 2-11 12-2-10-11-12 9-2 11-12"/>
-    <circle cx="225" cy="26" r="4" fill="#d59871"/><circle cx="48" cy="120" r="5" fill="#739cb8"/>
   </svg>
 }
