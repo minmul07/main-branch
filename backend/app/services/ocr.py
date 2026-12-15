@@ -5,6 +5,7 @@ import shutil
 import subprocess
 from collections.abc import Callable
 from io import BytesIO
+from threading import Lock
 
 import pypdfium2
 
@@ -16,6 +17,9 @@ OCR_LANGUAGES = os.environ.get("OCR_LANGUAGES", "kor+eng")
 OCR_RENDER_DPI = 300
 # 한 페이지 인식이 이 시간을 넘으면 실패로 처리한다.
 OCR_PAGE_TIMEOUT_SECONDS = 120
+
+# PDFium은 서로 다른 문서라도 동시에 호출할 수 없다. Tesseract만 잠금 밖에서 실행한다.
+_pdfium_lock = Lock()
 
 
 class OcrError(Exception):
@@ -41,18 +45,23 @@ def recognize_pages(
         return {}
     command = _find_tesseract()
     try:
-        pdf = pypdfium2.PdfDocument(source.getvalue())
+        with _pdfium_lock:
+            pdf = pypdfium2.PdfDocument(source.getvalue())
     except Exception as error:
         raise OcrFailedError("PDF could not be opened for OCR") from error
+
     try:
         texts = {}
-        for page_number in page_numbers:
-            texts[page_number] = _recognize_image(command, _render_page_png(pdf, page_number))
+        for number in page_numbers:
+            with _pdfium_lock:
+                png = _render_page_png(pdf, number)
+            texts[number] = _recognize_image(command, png)
             if on_progress:
                 on_progress(len(texts))
         return texts
     finally:
-        pdf.close()
+        with _pdfium_lock:
+            pdf.close()
 
 
 def _find_tesseract() -> str:
@@ -93,6 +102,7 @@ def _recognize_image(command: str, png: bytes) -> str:
         result = subprocess.run(
             [command, "stdin", "stdout", "-l", OCR_LANGUAGES],
             input=png,
+            env={**os.environ, "OMP_THREAD_LIMIT": "1"},
             capture_output=True,
             timeout=OCR_PAGE_TIMEOUT_SECONDS,
         )

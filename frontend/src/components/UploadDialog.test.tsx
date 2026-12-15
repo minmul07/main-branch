@@ -4,6 +4,32 @@ import UploadDialog from './UploadDialog'
 
 afterEach(() => vi.unstubAllGlobals())
 
+test('starts the fourth upload as soon as one of three requests settles', async () => {
+  const finish: Array<() => void> = []
+  const request = vi.fn(() => new Promise((resolve) => {
+    finish.push(() => resolve({ ok: true }))
+  }))
+  vi.stubGlobal('fetch', request)
+  const done = vi.fn()
+  const { container } = render(<UploadDialog subjectId={1} returnFocusRef={{ current: null }} onClose={vi.fn()} onUploaded={done} />)
+  const files = ['a', 'b', 'c', 'd'].map((name) => new File(['pdf'], name + '.pdf'))
+  fireEvent.change(container.querySelector('input[type=file]')!, { target: { files } })
+  for (const file of files) {
+    fireEvent.click(screen.getByRole('button', { name: file.name + ' 주차 선택' }))
+    fireEvent.click(screen.getByRole('button', { name: '1주차' }))
+  }
+  fireEvent.submit(container.querySelector('form')!)
+  expect(request).toHaveBeenCalledTimes(3)
+  finish[1]()
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(4))
+  expect(done).toHaveBeenCalledTimes(1)
+  finish[0]()
+  finish[2]()
+  finish[3]()
+  await waitFor(() => expect(screen.getAllByText(/업로드 완료/)).toHaveLength(4))
+  expect(done).toHaveBeenCalledTimes(4)
+})
+
 test('selects weeks separately using the 4 × 4 picker and submits the selected values', async () => {
   const request = vi.fn().mockResolvedValue({ ok: true })
   vi.stubGlobal('fetch', request)
@@ -49,8 +75,8 @@ test('the week popup dismisses independently of the upload dialog and restores t
   expect(onClose).not.toHaveBeenCalled()
 })
 
-test('uploads separately and retries only failures', async () => {
-  const fetchMock = vi.fn().mockResolvedValueOnce({ ok: true }).mockResolvedValueOnce({ ok: false, status: 422 }).mockResolvedValueOnce({ ok: true })
+test.each([413, 422])('uploads separately and retries only failures (%i)', async (status) => {
+  const fetchMock = vi.fn().mockResolvedValueOnce({ ok: true }).mockResolvedValueOnce({ ok: false, status }).mockResolvedValueOnce({ ok: true })
   vi.stubGlobal('fetch', fetchMock)
   const done = vi.fn()
   const { container } = render(<UploadDialog subjectId={7} returnFocusRef={{ current: null }} onClose={() => {}} onUploaded={done} />)
@@ -64,6 +90,7 @@ test('uploads separately and retries only failures', async () => {
   }
   fireEvent.submit(container.querySelector('form')!)
   await waitFor(() => expect(done).toHaveBeenCalledTimes(1))
+  if (status === 413) expect(await screen.findByText(/파일 크기가 서버 제한을 초과했습니다/)).toBeTruthy()
   expect((fetchMock.mock.calls[0][1].body as FormData).get('subject_id')).toBe('7')
   await waitFor(() => expect((container.querySelector('button[type=submit]') as HTMLButtonElement).disabled).toBe(false))
   fireEvent.submit(container.querySelector('form')!)

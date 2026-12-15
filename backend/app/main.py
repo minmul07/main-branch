@@ -12,18 +12,22 @@ from backend.app.services import document_processing
 
 
 @asynccontextmanager
-async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    app.state.upload_slots = asyncio.Semaphore(3)
     engine = database.engine
     await asyncio.to_thread(document_processing.recover_interrupted_jobs, engine)
     stop = Event()
-    worker = asyncio.create_task(
-        asyncio.to_thread(document_processing.run_worker, engine, config.UPLOAD_DIR, stop)
-    )
+    workers = [
+        asyncio.create_task(
+            asyncio.to_thread(document_processing.run_worker, engine, config.UPLOAD_DIR, stop)
+        )
+        for _ in range(config.OCR_MAX_WORKERS)
+    ]
     try:
         yield
     finally:
         stop.set()
-        await worker
+        await asyncio.gather(*workers)
 
 
 app = FastAPI(lifespan=lifespan)

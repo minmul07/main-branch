@@ -1,5 +1,7 @@
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Event, Lock
 from typing import Any
 from urllib.parse import quote
 
@@ -81,6 +83,41 @@ def count_documents(engine: Engine) -> int:
 
 def stored_files(upload_dir: Path) -> list[Path]:
     return sorted(upload_dir.iterdir()) if upload_dir.exists() else []
+
+
+def test_concurrent_uploads_share_three_slots(client: TestClient, monkeypatch: MonkeyPatch) -> None:
+    subject = create_subject(client)
+    service = documents_router.document_service
+    upload = service.upload_document
+    lock = Lock()
+    full = Event()
+    release = Event()
+    active = peak = 0
+
+    def blocked_upload(*args, **kwargs):
+        nonlocal active, peak
+        with lock:
+            active += 1
+            peak = max(active, peak)
+            if active == 3:
+                full.set()
+        try:
+            assert release.wait(10)
+            return upload(*args, **kwargs)
+        finally:
+            with lock:
+                active -= 1
+
+    monkeypatch.setattr(service, "upload_document", blocked_upload)
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        requests = [pool.submit(post_document, client, subject) for _ in range(4)]
+        try:
+            assert full.wait(5)
+            assert app.state.upload_slots.locked()
+        finally:
+            release.set()
+        assert all(request.result().status_code == 201 for request in requests)
+    assert peak == 3
 
 
 def test_upload_list_detail_and_file_flow(client: TestClient, upload_dir: Path) -> None:
@@ -291,6 +328,29 @@ def test_same_file_upload_creates_separate_documents(client: TestClient, upload_
     assert first["id"] != second["id"]
     assert first["filename"] == second["filename"]
     assert len(stored_files(upload_dir)) == 2
+
+
+@mark.parametrize("size", [50 * 1024**2 + 1, 100 * 1024**2, 100 * 1024**2 + 1])
+def test_default_upload_limit(
+    client: TestClient, upload_dir: Path, temp_database_engine: Engine, size: int
+) -> None:
+    settings = UploadSettings(upload_dir=upload_dir, max_size_bytes=config.DEFAULT_MAX_UPLOAD_SIZE_BYTES)
+    app.dependency_overrides[get_upload_settings] = lambda: settings
+    # 마지막 객체와 xref 사이를 채우고 바뀐 xref 위치를 10자리로 기록한다.
+    pdf = text_pdf()
+    start = pdf.index(b"xref")
+    trailer = pdf[start:pdf.index(b"startxref")] + b"startxref\n%010d\n%%%%EOF\n"
+    offset = size - len(trailer % 0)
+    data = pdf[:start].ljust(offset - 1) + b"\n" + trailer % offset
+    response = post_document(client, create_subject(client), data=data)
+    if size > 100 * 1024**2:
+        assert response.status_code == 413
+        assert count_documents(temp_database_engine) == 0
+        assert stored_files(upload_dir) == []
+    else:
+        assert response.status_code == 201
+        assert response.json()["file_size_bytes"] == size
+        assert [path.stat().st_size for path in stored_files(upload_dir)] == [size]
 
 
 def test_upload_too_large_returns_413(

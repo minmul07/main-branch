@@ -31,7 +31,7 @@ uv run pytest
 
 ### 업로드 설정 (`backend/tests/test_config.py`)
 
-- `UPLOAD_DIR`, `MAX_UPLOAD_SIZE_BYTES`, `CORS_ALLOWED_ORIGINS`가 미지정 또는 빈 값이면 기본값(`backend/uploads`, 52,428,800바이트, 로컬 Vite 5173 origin 두 개)을 사용해야 합니다. import 시 설정을 읽으므로 별도 Python 프로세스에서 확인합니다.
+- `UPLOAD_DIR`, `MAX_UPLOAD_SIZE_BYTES`, `OCR_MAX_WORKERS`, `CORS_ALLOWED_ORIGINS`가 미지정 또는 빈 값이면 기본값(`backend/uploads`, 104,857,600바이트, 3개, 로컬 Vite 5173 origin 두 개)을 사용해야 합니다. import 시 설정을 읽으므로 별도 Python 프로세스에서 확인합니다.
 - 사용자 지정 값이 적용되고, CORS origin은 쉼표로 나눈 뒤 공백과 빈 항목을 제거해야 합니다.
 - 최대 크기가 0, 음수, 정수가 아닌 값이면 `ValueError`가 발생해야 합니다.
 
@@ -335,3 +335,19 @@ docker compose run --rm --no-deps frontend npm run lint
 ## 페이지 메모 본문 전환 (#48)
 
 임시 DB에서 기존 제목과 본문을 넣고 `init_db`를 두 번 실행해 페이지별 본문과 제목 열 제거를 확인한다. 메모 API의 제목 거부(422), 10,001자 본문 생성·수정 후 전체 내용 조회, 작성·수정란의 길이 제한 제거, 화면에서 수정 초안 복원과 삭제 확인을 검사한다.
+
+## OCR #52
+
+Windows Docker Desktop의 Linux 컨테이너(논리 CPU 16개, 메모리 약 7.8 GiB)에서 문서 수에 따른 처리량을 비교했다. 네트워크를 끈 새 backend 컨테이너와 임시 DB를 조건별로 사용했다.
+
+| OCR_MAX_WORKERS | PDF 4건 전체 시간 | 컨테이너 최대 메모리 | 동시 처리 문서 / Tesseract 최대 관측 수 |
+| --- | ---: | ---: | ---: |
+| 1 | 8.33초 | 202.1 MiB | 1 / 1 |
+| 3 (기본) | 4.77초 | 353.8 MiB | 3 / 3 |
+
+- `backend.tests.test_ocr.scanned_text_pdf`에 PROCESS SCHEDULING, DEADLOCK AVOIDANCE, PAGE 1~6을 세 줄로 그려 pypdf로 6쪽을 합친다. 같은 파일 4건을 FastAPI TestClient로 동시에 POST하고 모두 완료될 때까지 측정한다. 준비 시간은 제외하고 업로드·처리·DB 저장 시간을 포함했다.
+- 약 40ms마다 상태 API를 확인하고 SQLite에서 한 번의 조회로 processing 행 수를 센다. /proc의 tesseract 프로세스 수와 cgroup의 memory.peak를 확인한다. 24쪽의 문서 ID·페이지 번호·OCR 본문을 정렬한 결과는 두 조건에서 동일했다.
+- 위 수치는 최종 구현에서 각 조건을 1회 측정한 값이다. 여러 PDF의 처리 시간은 약 43% 줄었고 최대 메모리는 늘었다. 대용량 3건의 최대 메모리나 PDF 한 건의 속도 개선을 의미하지 않는다.
+- 앞선 커밋 5e1acdb에서 36쪽 강의자료에 미참조 스트림을 추가해 100 MiB 파일의 분류·인식을 확인했다. 당시 한 문서 안에서 페이지를 병렬 처리하던 측정값은 현재 문서 간 병렬 처리와 직접 비교하지 않는다.
+- `test_documents.py`에서 50 MiB + 1바이트와 100 MiB의 201, 100 MiB + 1바이트의 413과 임시 파일 정리, 동시 업로드 3건 제한을 확인한다. `UploadDialog.test.tsx`에서는 두 번째 요청이 먼저 끝나면 네 번째 파일을 보내는지, 413 안내와 실패 항목 재시도가 동작하는지 검사한다.
+- `test_ocr.py`는 세 문서의 첫 이미지 인식을 멈춘 상태에서 네 번째가 pending인지 확인하고, 해제 후 문서별 페이지 순서·검색·실패와 시간 초과 후 재시도를 검사한다. `App.search.test.tsx`는 OCR 결과 선택 시 주소와 뷰어 시작 페이지를 확인한다.
