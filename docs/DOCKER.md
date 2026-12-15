@@ -34,7 +34,8 @@ docker compose down
 | `FRONTEND_PORT` | `5173` | 호스트의 frontend 포트 |
 | `BACKEND_PORT` | `8000` | 호스트의 backend 포트 |
 | `VITE_API_BASE_URL` | `http://127.0.0.1:<BACKEND_PORT>` | 브라우저에서 사용할 API 주소; 비워 두면 기본값 사용 |
-| `MAX_UPLOAD_SIZE_BYTES` | `52428800` (50 MiB) | PDF 업로드 1건의 최대 바이트 수; 비워 두면 기본값 사용 |
+| `MAX_UPLOAD_SIZE_BYTES` | `104857600` (100 MiB) | PDF 한 건의 최대 바이트 수. 비우면 기본값 사용 |
+| `OCR_MAX_WORKERS` | `2` | 백엔드 프로세스당 동시 OCR 페이지 수. 비우면 기본값, 1이면 순차 처리. 두 설정 모두 양의 정수만 허용 |
 | `CORS_ALLOWED_ORIGINS` | `http://127.0.0.1:<FRONTEND_PORT>,http://localhost:<FRONTEND_PORT>` | backend를 브라우저에서 호출할 수 있는 origin, 쉼표로 구분; 비워 두면 기본값 사용 |
 
 Compose는 이 값을 컨테이너 환경변수로 전달합니다. 브라우저는 Docker 내부 서비스 이름인 `backend`를 해석하지 못하므로 브라우저용 URL에는 호스트 주소를 사용합니다. `VITE_` 변수는 클라이언트에 노출되므로 비밀 값을 넣지 않습니다. 환경변수를 변경한 뒤에는 `docker compose up --build`를 다시 실행해 컨테이너를 재생성합니다. 포트가 이미 사용 중이면 다른 포트로 변경합니다.

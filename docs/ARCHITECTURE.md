@@ -84,7 +84,8 @@ Subject
 | 변수 | 기본값 | 용도 |
 | --- | --- | --- |
 | `UPLOAD_DIR` | `backend/uploads` | 원본 PDF 저장 루트. Git에서 제외한다. |
-| `MAX_UPLOAD_SIZE_BYTES` | `52428800` (50 MiB) | 업로드 1건의 최대 바이트 수. 양의 정수가 아니면 시작 시 오류. |
+| `MAX_UPLOAD_SIZE_BYTES` | `104857600` (100 MiB) | 업로드 1건의 최대 바이트 수. 양의 정수가 아니면 시작 시 오류. |
+| `OCR_MAX_WORKERS` | `2` | 한 프로세스에서 모든 문서가 공유하는 OCR 스레드 풀 크기. 양의 정수만 허용. |
 | `CORS_ALLOWED_ORIGINS` | `http://127.0.0.1:5173,http://localhost:5173` | 쉼표로 구분한 허용 origin. frontend 포트를 바꾸면 함께 변경한다. |
 
 저장 서비스와 `/documents` API가 `UPLOAD_DIR`·`MAX_UPLOAD_SIZE_BYTES`를, `main.py`의 CORS 미들웨어가 `CORS_ALLOWED_ORIGINS`를 사용한다. Docker에서는 `UPLOAD_DIR=/data/uploads`로 `backend_data` 볼륨에 저장한다([DOCKER.md](DOCKER.md#업로드-파일)).
@@ -146,7 +147,7 @@ Subject
 
 - 파일시스템과 SQLite는 하나의 원자적 트랜잭션이 아니다. 프로세스가 강제 종료되면 `.upload-*.tmp` 임시 파일이나, 최종 파일 이동 후 commit 전에 종료된 경우 DB 행이 없는 최종 파일이 남을 수 있다. commit 후에는 행과 파일이 모두 있다.
 - 남은 파일은 서버를 멈춘 상태에서 정리한다. `.upload-*.tmp`는 언제나 삭제해도 되고, 그 밖의 일반 업로드 파일은 `documents.stored_name`에 없는 경우에만 삭제한다. `.delete-*.pdf` 격리 파일은 이 기준으로 제거하지 않고 [삭제 복구 정책](API.md#파일-실패와-복구)에 따라 Document ID를 대조하여 복원하거나 제거한다. 자동 정리 daemon은 이번 범위에서 만들지 않는다.
-- pypdf는 검증할 때 파일을 메모리로 읽는다. 크기 상한을 먼저 확인하므로 사용량은 `MAX_UPLOAD_SIZE_BYTES` 이하로 제한된다.
+- pypdf는 검증할 때 파일을 메모리로 읽는다. 파일 크기 상한은 원본에 적용되며 파싱, 이미지 렌더링, 동시 요청으로 실제 메모리 사용량은 더 클 수 있다.
 
 ## 구현된 Page 데이터 계층
 

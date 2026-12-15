@@ -2,7 +2,9 @@
 
 import shutil
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
+from threading import Barrier, Event, Lock
 from time import monotonic, sleep
 
 from fastapi.testclient import TestClient
@@ -151,10 +153,11 @@ def test_unreadable_pdf_is_failed(monkeypatch: MonkeyPatch) -> None:
 
 
 def test_form_feed_and_whitespace_only_output_are_normalized(monkeypatch: MonkeyPatch) -> None:
-    outputs = iter([b"  Deadlock\n\x0c", b" \n\x0c"])
+    outputs = {1: b"  Deadlock\n\x0c", 2: b" \n\x0c"}
+    monkeypatch.setattr(ocr, "_render_page_png", lambda pdf, number: number)
     monkeypatch.setattr(ocr, "_find_tesseract", lambda: "/usr/bin/tesseract")
     monkeypatch.setattr(
-        subprocess, "run", lambda args, **_kw: subprocess.CompletedProcess(args, 0, next(outputs), b"")
+        subprocess, "run", lambda args, **kw: subprocess.CompletedProcess(args, 0, outputs[kw["input"]], b"")
     )
     assert real_recognize_pages(BytesIO(multi_page_pdf([None, None])), [1, 2]) == {
         1: "Deadlock", 2: "",
@@ -170,23 +173,101 @@ def test_real_tesseract_reads_scanned_page(require_tesseract: None) -> None:
 # --- 처리 흐름 연결 ---
 
 
-def test_ocr_progress_is_visible_only_during_recognition(engine: Engine, monkeypatch: MonkeyPatch) -> None:
+@fixture
+def parallel_ocr(monkeypatch: MonkeyPatch):
+    monkeypatch.setattr(ocr, "recognize_pages", real_recognize_pages)
+    monkeypatch.setattr(ocr, "_find_tesseract", lambda: "test")
+    monkeypatch.setattr(ocr, "_render_page_png", lambda pdf, number: str(number).encode())
+    monkeypatch.setattr(ocr, "OCR_MAX_WORKERS", 2)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        monkeypatch.setattr(ocr, "_pool", pool)
+        yield
+
+
+def test_concurrent_documents_share_limit(parallel_ocr, monkeypatch: MonkeyPatch) -> None:
+    lock = Lock()
+    pair = Barrier(2, timeout=5)
+    active = peak = 0
+
+    def recognize(command, png):
+        nonlocal active, peak
+        with lock:
+            active += 1
+            peak = max(peak, active)
+        pair.wait()
+        with lock:
+            active -= 1
+        return png.decode()
+
+    monkeypatch.setattr(ocr, "_recognize_image", recognize)
+    with ThreadPoolExecutor(max_workers=2) as callers:
+        jobs = [
+            callers.submit(ocr.recognize_pages, BytesIO(multi_page_pdf([None, None])), [1, 2])
+            for _ in range(2)
+        ]
+        assert all(job.result() == {1: "1", 2: "2"} for job in jobs)
+    assert peak == 2
+
+
+def test_ocr_progress_is_visible_only_during_recognition(
+    engine: Engine, monkeypatch: MonkeyPatch, parallel_ocr
+) -> None:
     document = upload(engine, multi_page_pdf([None, "text", None]))
     url = f"/documents/{document.id}/processing"
     client = TestClient(app)
     snapshots = []
+    first_done = Event()
 
-    def recognize(_command, _png):
+    def recognize(_command, png):
+        if png == b"1":
+            assert first_done.wait(5)
+            return "first"
         snapshots.append(client.get(url).json()["ocr_progress"])
-        return "recognized"
+        return "third"
 
-    monkeypatch.setattr(ocr, "recognize_pages", real_recognize_pages)
-    monkeypatch.setattr(ocr, "_find_tesseract", lambda: "test")
+    def track(source, pages, *, on_progress):
+        def report(done):
+            on_progress(done)
+            snapshots.append(client.get(url).json()["ocr_progress"])
+            first_done.set()
+
+        return real_recognize_pages(source, pages, on_progress=report)
+
+    monkeypatch.setattr(ocr, "recognize_pages", track)
     monkeypatch.setattr(ocr, "_recognize_image", recognize)
     process_next(engine)
-    assert snapshots == [{"completed": 0, "total": 2}, {"completed": 1, "total": 2}]
+    assert snapshots == [{"completed": n, "total": 2} for n in range(3)]
+    assert page_state(engine, document.id) == [(1, "", "first"), (2, "text", None), (3, "", "third")]
+    hit, = client.get("/search?q=third").json()["items"]
+    assert (hit["document_id"], hit["page_number"], hit["source"]) == (document.id, 3, "ocr")
     assert document_processing.get_ocr_progress(document.stored_name) is None
     assert "ocr_progress" not in client.get(url).json()
+
+
+@mark.parametrize("failure", ["timeout", "exit_code"])
+def test_parallel_failure_and_retry(engine: Engine, monkeypatch: MonkeyPatch, parallel_ocr, failure: str):
+    document = upload(engine, multi_page_pdf([None, "text", None, None]))
+
+    def run(args, **kwargs):
+        if kwargs["input"] == b"4":
+            if failure == "timeout":
+                raise subprocess.TimeoutExpired(args, kwargs["timeout"])
+            return subprocess.CompletedProcess(args, 1, b"", b"error")
+        return subprocess.CompletedProcess(args, 0, kwargs["input"], b"")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    process_next(engine)
+    assert job_state(engine, document.id) == ("failed", "ocr_failed")
+    assert page_state(engine, document.id) == []
+    assert document_processing.get_ocr_progress(document.stored_name) is None
+    with Session(engine) as session:
+        document_processing.retry_processing(session, document.id)
+    monkeypatch.setattr(ocr, "_recognize_image", lambda command, png: png.decode())
+    process_next(engine)
+    assert job_state(engine, document.id) == ("completed", None)
+    assert page_state(engine, document.id) == [
+        (1, "", "1"), (2, "text", None), (3, "", "3"), (4, "", "4"),
+    ]
 
 
 def test_only_image_pages_are_sent_to_ocr_and_stored_separately(

@@ -293,6 +293,29 @@ def test_same_file_upload_creates_separate_documents(client: TestClient, upload_
     assert len(stored_files(upload_dir)) == 2
 
 
+@mark.parametrize("size", [50 * 1024**2 + 1, 100 * 1024**2, 100 * 1024**2 + 1])
+def test_default_upload_limit(
+    client: TestClient, upload_dir: Path, temp_database_engine: Engine, size: int
+) -> None:
+    settings = UploadSettings(upload_dir=upload_dir, max_size_bytes=config.DEFAULT_MAX_UPLOAD_SIZE_BYTES)
+    app.dependency_overrides[get_upload_settings] = lambda: settings
+    # 마지막 객체와 xref 사이를 채우고 바뀐 xref 위치를 10자리로 기록한다.
+    pdf = text_pdf()
+    start = pdf.index(b"xref")
+    trailer = pdf[start:pdf.index(b"startxref")] + b"startxref\n%010d\n%%%%EOF\n"
+    offset = size - len(trailer % 0)
+    data = pdf[:start].ljust(offset - 1) + b"\n" + trailer % offset
+    response = post_document(client, create_subject(client), data=data)
+    if size > 100 * 1024**2:
+        assert response.status_code == 413
+        assert count_documents(temp_database_engine) == 0
+        assert stored_files(upload_dir) == []
+    else:
+        assert response.status_code == 201
+        assert response.json()["file_size_bytes"] == size
+        assert [path.stat().st_size for path in stored_files(upload_dir)] == [size]
+
+
 def test_upload_too_large_returns_413(
     client: TestClient, upload_settings: UploadSettings, upload_dir: Path, temp_database_engine: Engine
 ) -> None:

@@ -31,7 +31,7 @@ uv run pytest
 
 ### 업로드 설정 (`backend/tests/test_config.py`)
 
-- `UPLOAD_DIR`, `MAX_UPLOAD_SIZE_BYTES`, `CORS_ALLOWED_ORIGINS`가 미지정 또는 빈 값이면 기본값(`backend/uploads`, 52,428,800바이트, 로컬 Vite 5173 origin 두 개)을 사용해야 합니다. import 시 설정을 읽으므로 별도 Python 프로세스에서 확인합니다.
+- `UPLOAD_DIR`, `MAX_UPLOAD_SIZE_BYTES`, `OCR_MAX_WORKERS`, `CORS_ALLOWED_ORIGINS`가 미지정 또는 빈 값이면 기본값(`backend/uploads`, 104,857,600바이트, 2개, 로컬 Vite 5173 origin 두 개)을 사용해야 합니다. import 시 설정을 읽으므로 별도 Python 프로세스에서 확인합니다.
 - 사용자 지정 값이 적용되고, CORS origin은 쉼표로 나눈 뒤 공백과 빈 항목을 제거해야 합니다.
 - 최대 크기가 0, 음수, 정수가 아닌 값이면 `ValueError`가 발생해야 합니다.
 
@@ -335,3 +335,21 @@ docker compose run --rm --no-deps frontend npm run lint
 ## 페이지 메모 본문 전환 (#48)
 
 임시 DB에서 기존 제목과 본문을 넣고 `init_db`를 두 번 실행해 페이지별 본문과 제목 열 제거를 확인한다. 메모 API의 제목 거부(422), 10,001자 본문 생성·수정 후 전체 내용 조회, 작성·수정란의 길이 제한 제거, 화면에서 수정 초안 복원과 삭제 확인을 검사한다.
+
+## OCR #52
+
+Windows Docker Desktop의 Linux 컨테이너(논리 CPU 16개, 메모리 약 7.8 GiB)에서 9,522,088바이트 강의자료 한 건을 사용했다. 36쪽 모두 이미지이며 원문은 저장소에 포함하지 않는다.
+
+| 실행 조건 | 시간(초) | 컨테이너 최대 메모리(MiB) |
+| --- | ---: | ---: |
+| 변경 전 순차 처리(1b54471) | 21.00 | 270.5 |
+| 작업 1개 | 22.22 | 171.4 |
+| 작업 2개 | 13.03 | 266.2 |
+| 작업 4개 | 6.88 | 435.1 |
+| 작업 2개, 같은 페이지를 담은 100 MiB 시험 파일 | 12.46 | 363.9 |
+
+- 매번 새 backend 컨테이너에 동일한 PDF를 읽기 전용으로 연결하고 `OCR_MAX_WORKERS`를 1, 2, 4로 바꾼다. 변경 후에는 Tesseract의 `OMP_THREAD_LIMIT=1`을 고정했다. 기본 언어는 kor+eng, 렌더링은 300 DPI다.
+- Python에서 원본을 BytesIO로 읽고 `read_pdf_page_results`로 분류한 뒤 image 페이지 번호만 `recognize_pages`에 전달한다. 파일 읽기부터 반환까지 `time.perf_counter()` 차이를 재고 `/sys/fs/cgroup/memory.peak`를 2²⁰으로 나눈다. 업로드·DB 저장 시간은 제외했다. 페이지 번호로 정렬한 결과의 SHA-256 앞 12자리(`499477532ac0`)는 모두 일치했다.
+- 100 MiB 시험은 pypdf로 같은 문서에 미참조 스트림을 추가해 정확히 104,857,600바이트로 맞췄다. 이 행은 생성 후 메모리에서 분류와 OCR만 재고 최대 메모리에는 생성 비용도 포함했다. 실제 고해상도 스캔의 메모리 상한을 보장하지 않는다.
+- 각 조건은 1회 측정했다. 기존 최대 메모리와 비슷하면서 처리 시간을 약 38% 줄인 2개를 기본값으로 정했다. 100 MiB 입력도 이 환경에서 364 MiB 수준으로 처리돼 기존 업로드 한도를 두 배로 늘렸다. 메모리가 부족하면 작업 수를 1로 낮추거나 파일 상한을 줄인다.
+- `test_documents.py`에서 50 MiB + 1바이트와 100 MiB의 201, 100 MiB + 1바이트의 413과 임시 파일 정리를 검사한다. `test_ocr.py`는 여러 문서의 동시 실행 제한, 역순 완료, 검색 페이지 번호, 실패·시간 초과 후 재시도를 검사한다. `App.search.test.tsx`는 OCR 결과 선택 시 주소와 뷰어 시작 페이지를, `UploadDialog.test.tsx`는 서버 설정에 관계없이 413 안내와 재시도를 확인한다.

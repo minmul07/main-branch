@@ -50,6 +50,15 @@ test('choosing a search result opens its subject, document and page', async () =
   expect((await screen.findByTestId('viewer')).textContent).toBe('PDF 4 page 21')
 })
 
+test('an OCR hit opens the physical page in the viewer', async () => {
+  vi.mocked(fetch).mockResolvedValueOnce(ok(subjects)).mockResolvedValueOnce(ok({
+    items: [{ ...hit, source: 'ocr' }], page: 1, total: 1, has_next: false,
+  }))
+  await searchAndChooseResult()
+  expect((await screen.findByTestId('viewer')).textContent).toBe('PDF 4 page 21')
+  expect(window.location.search).toBe('?page=21')
+})
+
 test('choosing another document afterwards stops forcing the searched page', async () => {
   await searchAndChooseResult()
   await screen.findByTestId('viewer')
